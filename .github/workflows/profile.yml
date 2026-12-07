@@ -1,0 +1,53 @@
+# 깃허브 프로필(README)용 블랙홀 GIF 를 주기적으로 다시 만들어 output 브랜치에 올림
+# - 색: 최근 푸시한 저장소의 주 언어, 크기: 최근 7일 contribution 수
+# - 저장소 Settings → Secrets 에 BLACKHOLE_TOKEN(PAT)을 넣으면 비공개 저장소·contribution 까지 반영.
+#   없으면 기본 토큰으로 공개 정보만 봄
+name: profile blackhole
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"   # 6시간마다
+  workflow_dispatch:
+  push:
+    branches: [main, claude/profile-blackhole]
+    paths: ["render.py", "triggers.py", "tools/make_profile.py", ".github/workflows/profile.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: profile-blackhole
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - run: pip install numpy pillow
+
+      - name: GIF 만들기
+        env:
+          GH_TOKEN: ${{ secrets.BLACKHOLE_TOKEN || secrets.GITHUB_TOKEN }}
+          HAS_PAT: ${{ secrets.BLACKHOLE_TOKEN != '' }}
+        run: |
+          if [ "$HAS_PAT" = "true" ]; then
+            python tools/make_profile.py --out dist/blackhole.gif            # 본인 기준 (비공개 포함)
+          else
+            python tools/make_profile.py --login "${{ github.repository_owner }}" --out dist/blackhole.gif
+          fi
+
+      - name: output 브랜치에 올리기
+        run: |
+          cd dist
+          git init -q -b output
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -qm "블랙홀 GIF 갱신 $(date -u +%FT%TZ)"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" output

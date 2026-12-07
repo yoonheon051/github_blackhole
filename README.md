@@ -2,9 +2,9 @@
 
 ![블랙홀 배경화면 미리보기](docs/hero.png)
 
-깃허브 활동과 Claude 사용량에 따라 모습이 바뀌는 **움직이는 블랙홀 배경화면**이다.
+깃허브 활동에 따라 모습이 바뀌는 **움직이는 블랙홀 배경화면**이다. 같은 블랙홀을 **깃허브 프로필(깃꾸)용 GIF**로도 만들 수 있다.
 바탕화면 아이콘 뒤, 별이 박힌 우주 배경 위에 블랙홀이 떠 있고 강착원반이 계속 돈다.
-최근에 작업한 언어가 빛의 색을 정하고, Claude를 많이 쓸수록 블랙홀이 커진다.
+최근에 작업한 언어가 빛의 색을 정하고, 최근 7일 contribution이 많을수록 강착원반(블랙홀)이 커진다.
 
 ---
 
@@ -15,8 +15,8 @@
 | 형태 | Windows 배경화면 (바탕화면 아이콘 뒤에 그림) |
 | 모양 | 인터스텔라의 가르강튀아를 참고한 블랙홀. 비스듬히 지나는 원반 선 + 검은 원을 감싸는 빛 고리 |
 | 색 트리거 | 깃허브에서 최근 푸시한 저장소들의 주 언어 |
-| 크기 트리거 | 최근 5시간 동안 쓴 Claude Code 토큰 양 |
-| 실행 환경 | Windows 11, Python 3.13, numpy |
+| 크기 트리거 | 최근 7일 동안의 깃허브 contribution 수 |
+| 실행 환경 | 배경화면: Windows 11, Python 3.13, numpy / 프로필 GIF: GitHub Actions |
 | 종료 | `Ctrl + Alt + Q` (끄면 원래 배경화면으로 돌아감) |
 
 ## 2. 동작 방식
@@ -29,13 +29,17 @@
 - 15분마다 다시 확인하고, 색이 바뀌면 몇 초에 걸쳐 서서히 섞인다.
 - 언어를 알 수 없으면 기본색(주황)을 쓴다.
 
-### 2.2 크기: Claude 사용량
+### 2.2 크기: 최근 7일 contribution
 
-- `~/.claude/projects` 아래 Claude Code 대화 기록(`*.jsonl`)에서 최근 5시간 동안 쓴 토큰을 센다. Claude 사용 한도가 5시간 단위라서 기간을 맞췄다.
-- 입력 + 캐시 생성 + 출력 토큰만 센다. 캐시에서 다시 읽은 토큰은 뺀다.
-- 0 토큰이면 최소 크기(0.55), 200만 토큰이면 최대 크기(1.0)이다. 그 사이는 로그 비율로 커진다.
-- 1분마다 새로 추가된 기록만 이어서 읽는다. 시간이 지나 기록이 5시간 밖으로 빠지면 블랙홀이 다시 작아진다.
-- claude.ai 웹·앱 채팅 사용량은 PC에 기록이 남지 않아서 반영되지 않는다.
+- `gh` CLI(GraphQL)로 지금부터 7일 전까지의 contribution 수를 가져온다. 잔디 칸에 찍히는 것과 같은 기준이다 (커밋, PR, 이슈, 리뷰 등).
+- 0개면 최소 크기(0.55), 70개(하루 10개 꼴)면 최대 크기(1.0)이다. 그 사이는 로그 비율로 커진다. 처음 몇 개에 크게 반응한다.
+
+  | 7일 contribution | 0 | 1 | 3 | 7 | 15 | 30 | 70+ |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 크기 | 0.55 | 0.60 | 0.67 | 0.74 | 0.82 | 0.90 | 1.00 |
+
+- 15분마다 다시 확인한다. 기간이 계속 밀리므로 쉬면 블랙홀이 다시 작아진다.
+- 배경화면은 `gh`에 로그인한 본인 기준이라 비공개 contribution도 센다.
 
 ### 2.3 화면
 
@@ -45,7 +49,7 @@
 
 ## 3. 언어별 색상
 
-> 임시 미리보기다. `tools/make_previews.py`로 다시 만들 수 있다.
+> 임시 미리보기다. `tools/make_previews.py`로 다시 만들 수 있다 (numpy, Pillow 필요).
 > 색은 깃허브 linguist 색을 가장 밝은 채널이 1이 되도록 밝혀서 쓴다.
 
 <table>
@@ -83,26 +87,62 @@
 
 표에 없는 언어 중 `triggers.py`의 `LANG_COLORS`에 있는 것(PowerShell, Ruby, PHP, Svelte, Lua, R, Scala, Objective-C, Batchfile)도 같은 방식으로 색이 정해진다. 목록에 없는 언어는 기본색을 쓴다.
 
-## 4. 파일 구성
+## 4. 깃허브 프로필에 달기 (깃꾸)
+
+![프로필 블랙홀](https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/blackhole.gif)
+
+GitHub Actions가 6시간마다 블랙홀 GIF(840×300, 약 1~1.5MB)를 새로 만들어 이 저장소의 `output` 브랜치에 올린다.
+색과 크기 기준은 배경화면과 같다. 강착원반이 도는 모습이 끊김 없이 반복된다.
+
+1. 이 저장소 **Actions** 탭에서 `profile blackhole` 워크플로를 한 번 수동 실행(Run workflow)한다. 이후로는 자동으로 돈다.
+2. 프로필 저장소(`yoonheon051/yoonheon051`)의 `README.md`에 아래를 붙인다.
+   ```markdown
+   <p align="center">
+     <img src="https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/blackhole.gif" width="100%" alt="github blackhole">
+   </p>
+   ```
+3. (선택) 비공개 저장소·비공개 contribution까지 반영하려면 PAT를 만들어 이 저장소 **Settings → Secrets and variables → Actions**에 `BLACKHOLE_TOKEN`으로 넣는다.
+   - classic PAT: `repo`, `read:user` 권한
+   - 없으면 기본 토큰으로 공개 저장소·공개 contribution만 본다.
+
+로컬에서 미리 보기:
+
+```powershell
+python tools/make_profile.py --lang Kotlin --contrib 40 --out dist/blackhole.gif
+```
+
+| 옵션 | 기본값 | 설명 |
+| --- | --- | --- |
+| `--login <아이디>` | - | 이 사용자의 공개 정보로 계산. 없으면 `gh` 로그인한 본인 |
+| `--lang`, `--contrib` | - | 깃허브 조회 대신 값을 직접 지정 |
+| `--width`, `--height` | 840, 300 | GIF 크기 |
+| `--fps`, `--seconds` | 12, 5 | 프레임 수, 반복 길이 |
+
+GIF 옆에 `status.json`(언어, 7일 contribution, 크기)도 같이 올라간다.
+
+## 5. 파일 구성
 
 | 파일 | 역할 |
 | --- | --- |
-| `blackhole.py` | 블랙홀 그리기, 배경화면 모드, 오버레이 모드 |
-| `triggers.py` | 깃허브 언어 → 색, Claude 사용량 → 크기 |
+| `blackhole.py` | 배경화면 모드, 오버레이 모드 (Windows) |
+| `render.py` | 블랙홀·우주 배경 그리기 (numpy만 씀, 배경화면과 프로필 GIF가 같이 씀) |
+| `triggers.py` | 깃허브 언어 → 색, 최근 7일 contribution → 크기 |
 | `run_blackhole.bat` | 실행 파일 (콘솔 창 없이 실행) |
+| `tools/make_profile.py` | 프로필용 움직이는 GIF 생성 |
 | `tools/make_previews.py` | README 미리보기 이미지 생성 |
+| `.github/workflows/profile.yml` | 6시간마다 프로필 GIF를 다시 만들어 `output` 브랜치에 올림 |
 | `docs/` | README 이미지 |
 | `_lib/` | numpy 설치 위치 (git 제외) |
-| `status.txt` | 현재 언어·토큰·크기를 1분마다 기록 (git 제외) |
+| `status.txt` | 현재 언어·contribution·크기를 15분마다 기록 (git 제외) |
 
-## 5. 설치와 실행
+## 6. 설치와 실행
 
 1. Python 3.13을 설치한다.
 2. 이 폴더 안 `_lib`에 numpy를 설치한다.
    ```powershell
    python -m pip install --target _lib numpy
    ```
-3. 깃허브 CLI에 로그인한다. 비공개 저장소도 언어 계산에 들어간다.
+3. 깃허브 CLI에 로그인한다. 비공개 저장소와 비공개 contribution도 계산에 들어간다.
    ```powershell
    gh auth login
    ```
@@ -114,19 +154,19 @@
 트리거 값을 직접 지정해서 색과 크기를 미리 볼 수 있다.
 
 ```powershell
-pythonw blackhole.py --lang Kotlin --tokens 1500000
+pythonw blackhole.py --lang Kotlin --contrib 40
 ```
 
 | 옵션 | 설명 |
 | --- | --- |
 | `--lang <언어>` | 깃허브 대신 지정한 언어 색을 쓴다 |
-| `--tokens <수>` | Claude 사용량 대신 지정한 토큰 수로 크기를 정한다 |
+| `--contrib <수>` | 깃허브 대신 지정한 7일 contribution 수로 크기를 정한다 |
 | `--overlay` | 배경화면 대신 모든 창 위에 띄운다 |
 | `--bench` | 한 프레임 계산 시간만 재고 끝낸다 |
 
-## 6. 설정값
+## 7. 설정값
 
-`blackhole.py` 위쪽:
+`blackhole.py` 위쪽: `SIZE_RATIO`, `FPS` / `render.py` 위쪽: 나머지 모양 설정
 
 | 이름 | 기본값 | 설명 |
 | --- | --- | --- |
@@ -141,23 +181,24 @@ pythonw blackhole.py --lang Kotlin --tokens 1500000
 
 | 이름 | 기본값 | 설명 |
 | --- | --- | --- |
-| `USAGE_WINDOW_H` | 5 | Claude 사용량을 세는 기간 (시간) |
-| `USAGE_FULL` | 2,000,000 | 최대 크기가 되는 토큰 수 |
+| `CONTRIB_DAYS` | 7 | contribution을 세는 기간 (일) |
+| `CONTRIB_FULL` | 70 | 최대 크기가 되는 contribution 수 |
 | `MIN_SCALE`, `MAX_SCALE` | 0.55, 1.0 | 크기 범위 |
 | `GITHUB_DAYS` | 14 | 언어 계산에 넣는 기간 (일) |
-| `GITHUB_POLL_S`, `USAGE_POLL_S` | 900, 60 | 확인 주기 (초) |
+| `GITHUB_POLL_S` | 900 | 확인 주기 (초) |
 | `LANG_COLORS` | - | 언어별 색 |
 
-## 7. 성능
+## 8. 성능
 
 - 움직이는 픽셀(원반, 고리)만 매 프레임 계산하고, 번지는 빛·소용돌이처럼 고정된 부분은 색이나 크기가 바뀔 때만 다시 계산한다. 매 프레임 계산은 약 3ms다.
 - 바탕화면이 보이는 동안 CPU는 한 코어의 약 60%를 쓴다. 대부분 매 프레임 큰 영역을 화면에 복사하는 비용이다.
 - 크기가 바뀔 때는 새 크기의 그림을 백그라운드 스레드에서 준비한 뒤 바꿔 끼운다.
 
-## 8. 한계
+## 9. 한계
 
 - 실제 중력렌즈 계산이 아니라 가르강튀아의 모양을 흉내 낸 그림이다.
 - 블랙홀은 주 모니터 중앙에만 그린다. 다른 모니터에는 별 배경만 나온다.
 - 탐색기(explorer.exe)가 재시작되면 블랙홀이 꺼진다. 다시 실행해야 한다.
-- claude.ai 웹·앱 사용량은 크기에 반영되지 않는다.
+- contribution은 깃허브가 집계하는 기준을 따른다. 기본 브랜치가 아닌 브랜치나 포크에 한 커밋 등은 잔디처럼 세지지 않는다.
+- 프로필 GIF는 256색이라 은은한 빛 부분에 계단이 살짝 보일 수 있다. 깃허브 이미지 캐시 때문에 갱신이 몇 분 늦게 보일 수 있다.
 - Python 3.13용 numpy를 쓴다. 다른 버전의 Python을 쓰려면 `_lib`를 그 버전으로 다시 설치해야 한다.

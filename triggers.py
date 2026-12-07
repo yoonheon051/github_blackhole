@@ -1,7 +1,11 @@
 """블랙홀 모양을 바꾸는 트리거
 
 - 색: 깃허브에서 최근 작업한 저장소들의 주 언어 (최근일수록 가중치 큼) → 그 언어의 깃허브 색
-- 크기: 최근 5시간 동안 쓴 Claude Code 토큰 양 → 많이 쓸수록 블랙홀이 커지고, 시간이 지나면 다시 작아짐
+- 크기: 최근 7일 동안의 깃허브 contribution 수 → 많을수록 강착원반(블랙홀)이 커지고, 쉬면 다시 작아짐
+
+둘 다 gh CLI 로 가져옵니다. 바탕화면(blackhole.py)과 프로필 GIF(tools/make_profile.py)가 같은 함수를 씁니다.
+- login 없이 부르면 로그인한 본인(viewer) 기준: 비공개 저장소·비공개 contribution 까지 셈
+- login 을 주면 그 사용자의 공개 정보 기준 (GitHub Actions 기본 토큰으로도 동작)
 
 백그라운드 스레드가 주기적으로 값을 갱신하고, 화면 쪽은 target_tint / target_scale 만 읽어 갑니다.
 """
@@ -11,17 +15,18 @@ import math
 import os
 import shutil
 import subprocess
+import sys
 import threading
 import time
 
+from render import DEFAULT_TINT
+
 # ---------------- 설정 ----------------
-USAGE_WINDOW_H = 5            # Claude 사용량을 셀 기간 (시간). Claude 사용 한도도 5시간 단위
-USAGE_FULL = 2_000_000        # 이 토큰 수에 닿으면 최대 크기
+CONTRIB_DAYS = 7              # contribution 을 셀 기간 (일)
+CONTRIB_FULL = 70             # 이 수에 닿으면 최대 크기 (하루 10개 꼴)
 MIN_SCALE, MAX_SCALE = 0.55, 1.0
-USAGE_POLL_S = 60             # 사용량 확인 주기 (초)
 GITHUB_POLL_S = 15 * 60       # 깃허브 확인 주기 (초)
-GITHUB_DAYS = 14              # 이 기간 안에 푸시한 저장소만 봄
-CLAUDE_LOG_DIR = os.path.expanduser(r"~\.claude\projects")
+GITHUB_DAYS = 14              # 언어 계산: 이 기간 안에 푸시한 저장소만 봄
 STATUS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "status.txt")
 
 # 깃허브(linguist) 언어 색
@@ -33,8 +38,7 @@ LANG_COLORS = {
     "Ruby": "#701516", "PHP": "#4F5D95", "Vue": "#41b883", "Svelte": "#ff3e00", "Lua": "#000080",
     "R": "#198CE7", "Scala": "#c22d40", "Objective-C": "#438eff", "Batchfile": "#C1F12E",
 }
-DEFAULT_TINT = (1.0, 0.55, 0.2)   # 언어를 모를 때: 주황
-NO_WINDOW = 0x08000000
+NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0   # Windows 에서 콘솔 창 안 뜨게
 
 
 def lang_tint(lang):
@@ -47,78 +51,56 @@ def lang_tint(lang):
     return (r / m, g / m, b / m)
 
 
-def usage_to_scale(tokens):
-    f = math.log1p(tokens / 20_000) / math.log1p(USAGE_FULL / 20_000)
+def contrib_to_scale(count):
+    """contribution 수 → 블랙홀 크기. 처음 몇 개에 크게 반응하도록 로그 비율"""
+    f = math.log1p(count / 2) / math.log1p(CONTRIB_FULL / 2)
     f = min(max(f, 0.0), 1.0)
     return MIN_SCALE + (MAX_SCALE - MIN_SCALE) * f
 
 
-class ClaudeUsage:
-    """~/.claude/projects 의 대화 기록(jsonl)에서 최근 사용 토큰을 셈. 새로 추가된 줄만 이어서 읽음"""
-
-    def __init__(self):
-        self.offsets = {}     # 파일 경로 -> 읽은 위치
-        self.events = {}      # (메시지 id, 요청 id) -> (시각, 토큰)
-
-    def poll(self):
-        now = time.time()
-        start = now - USAGE_WINDOW_H * 3600
-        for dp, _, files in os.walk(CLAUDE_LOG_DIR, onerror=lambda e: None):
-            for fn in files:
-                if fn.endswith(".jsonl"):
-                    self._read_new(os.path.join(dp, fn), start)
-        self.events = {k: v for k, v in self.events.items() if v[0] >= start}
-        return sum(v[1] for v in self.events.values())
-
-    def _read_new(self, path, start):
-        try:
-            st = os.stat(path)
-        except OSError:
-            return
-        off = self.offsets.get(path, 0)
-        if st.st_mtime < start or st.st_size <= off:
-            if st.st_size < off:
-                self.offsets[path] = 0
-            return
-        try:
-            with open(path, "rb") as fh:
-                fh.seek(off)
-                data = fh.read()
-        except OSError:
-            return
-        end = data.rfind(b"\n") + 1      # 아직 쓰는 중인 마지막 줄은 다음에 읽음
-        self.offsets[path] = off + end
-        for line in data[:end].splitlines():
-            if b'"usage"' not in line:
-                continue
-            try:
-                d = json.loads(line)
-                m = d.get("message") or {}
-                u = m.get("usage")
-                if not u:
-                    continue
-                ts = dt.datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00")).timestamp()
-            except (ValueError, KeyError, TypeError):
-                continue
-            if ts < start:
-                continue
-            tokens = (u.get("input_tokens", 0) + u.get("cache_creation_input_tokens", 0)
-                      + u.get("output_tokens", 0))   # 캐시에서 다시 읽은 토큰은 뺌
-            self.events[(m.get("id"), d.get("requestId"))] = (ts, tokens)
-
-
-def github_language():
-    """최근 푸시한 저장소들의 주 언어 중 가장 비중 큰 것 (gh CLI 로그인 필요)"""
+def _gh(*args):
     gh = shutil.which("gh")
     if not gh:
-        return None
-    r = subprocess.run([gh, "api", "user/repos?sort=pushed&per_page=20"], capture_output=True,
-                       text=True, encoding="utf-8", timeout=30, creationflags=NO_WINDOW)
+        raise RuntimeError("gh CLI 가 없음")
+    r = subprocess.run([gh, *args], capture_output=True, text=True, encoding="utf-8",
+                       timeout=30, creationflags=NO_WINDOW)
     if r.returncode != 0:
-        return None
+        raise RuntimeError((r.stderr or r.stdout).strip()[:200])
+    return json.loads(r.stdout)
+
+
+_CONTRIB_QUERY = """
+query($from: DateTime!, $to: DateTime!%s) {
+  %s {
+    contributionsCollection(from: $from, to: $to) {
+      contributionCalendar { totalContributions }
+    }
+  }
+}"""
+
+
+def github_contributions(login=None, days=CONTRIB_DAYS):
+    """최근 days 일 동안의 contribution 수 (잔디 칸에 찍히는 것과 같은 기준)"""
+    now = dt.datetime.now(dt.timezone.utc)
+    frm = now - dt.timedelta(days=days)
+    iso = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")
+    if login:
+        q = _CONTRIB_QUERY % (", $login: String!", "user(login: $login)")
+        extra = ["-f", f"login={login}"]
+    else:
+        q = _CONTRIB_QUERY % ("", "viewer")
+        extra = []
+    d = _gh("api", "graphql", "-f", f"query={q}", "-f", f"from={iso(frm)}", "-f", f"to={iso(now)}", *extra)
+    node = d["data"]["user" if login else "viewer"]
+    return node["contributionsCollection"]["contributionCalendar"]["totalContributions"]
+
+
+def github_language(login=None):
+    """최근 푸시한 저장소들의 주 언어 중 가장 비중 큰 것 (gh CLI 로그인 필요)"""
+    path = f"users/{login}/repos?sort=pushed&per_page=20" if login else "user/repos?sort=pushed&per_page=20"
     now = dt.datetime.now(dt.timezone.utc)
     score = {}
-    for repo in json.loads(r.stdout):
+    for repo in _gh("api", path):
         lang, pushed = repo.get("language"), repo.get("pushed_at")
         if not lang or not pushed:
             continue
@@ -130,44 +112,41 @@ def github_language():
 
 
 class Triggers:
-    def __init__(self, lang_override=None, tokens_override=None):
+    def __init__(self, lang_override=None, contrib_override=None):
         self.lang = lang_override
-        self.tokens = tokens_override if tokens_override is not None else 0
+        self.contrib = contrib_override if contrib_override is not None else 0
         self.target_tint = lang_tint(self.lang)
-        self.target_scale = usage_to_scale(self.tokens)
+        self.target_scale = contrib_to_scale(self.contrib)
         self._lang_fixed = lang_override is not None
-        self._tokens_fixed = tokens_override is not None
-        self._usage = ClaudeUsage()
+        self._contrib_fixed = contrib_override is not None
 
     def start(self):
         threading.Thread(target=self._loop, daemon=True).start()
         return self
 
     def _loop(self):
-        last_gh = -1e9
         while True:
-            now = time.time()
-            if not self._tokens_fixed:
+            errs = []
+            if not self._contrib_fixed:
                 try:
-                    self.tokens = self._usage.poll()
-                    self.target_scale = usage_to_scale(self.tokens)
-                except Exception as e:  # noqa: BLE001  기록 읽기 실패해도 블랙홀은 계속 돌아가게
-                    self._log(f"사용량 읽기 실패: {e}")
-            if not self._lang_fixed and now - last_gh > GITHUB_POLL_S:
-                last_gh = now
+                    self.contrib = github_contributions()
+                    self.target_scale = contrib_to_scale(self.contrib)
+                except Exception as e:  # noqa: BLE001  실패해도 블랙홀은 계속 돌아가게
+                    errs.append(f"contribution 확인 실패: {e}")
+            if not self._lang_fixed:
                 try:
                     lang = github_language()
                     if lang:
                         self.lang = lang
                         self.target_tint = lang_tint(lang)
                 except Exception as e:  # noqa: BLE001
-                    self._log(f"깃허브 확인 실패: {e}")
-            self._log()
-            time.sleep(USAGE_POLL_S)
+                    errs.append(f"언어 확인 실패: {e}")
+            self._log("; ".join(errs))
+            time.sleep(GITHUB_POLL_S)
 
     def _log(self, err=None):
         line = (f"{time.strftime('%Y-%m-%d %H:%M:%S')}  언어: {self.lang or '모름(주황)'}  "
-                f"최근 {USAGE_WINDOW_H}시간 Claude 토큰: {self.tokens:,}  크기: {self.target_scale:.2f}")
+                f"최근 {CONTRIB_DAYS}일 contribution: {self.contrib}  크기: {self.target_scale:.2f}")
         if err:
             line += f"  ({err})"
         try:
