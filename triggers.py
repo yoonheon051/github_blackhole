@@ -1,13 +1,14 @@
 """블랙홀 모양을 바꾸는 트리거
 
-- 색: 깃허브에서 최근 작업한 저장소들의 주 언어 (최근일수록 가중치 큼) → 그 언어의 깃허브 색
+- 색: 깃허브에서 최근 작업한 저장소들의 주 언어 (최근일수록 가중치 큼) → 언어별 비중대로 깃허브 색을 섞음
+  (언어마다 비중만큼 원반 둘레를 맡아서 같이 돌고, 경계에서 섞임)
 - 크기: 최근 7일 동안의 깃허브 contribution 수 → 많을수록 강착원반(블랙홀)이 커지고, 쉬면 다시 작아짐
 
 둘 다 gh CLI 로 가져옵니다. 바탕화면(blackhole.py)과 프로필 GIF(tools/make_profile.py)가 같은 함수를 씁니다.
 - login 없이 부르면 로그인한 본인(viewer) 기준: 비공개 저장소·비공개 contribution 까지 셈
 - login 을 주면 그 사용자의 공개 정보 기준 (GitHub Actions 기본 토큰으로도 동작)
 
-백그라운드 스레드가 주기적으로 값을 갱신하고, 화면 쪽은 target_tint / target_scale 만 읽어 갑니다.
+백그라운드 스레드가 주기적으로 값을 갱신하고, 화면 쪽은 target_weights / target_scale 만 읽어 갑니다.
 """
 import datetime as dt
 import json
@@ -19,7 +20,9 @@ import sys
 import threading
 import time
 
-from render import DEFAULT_TINT
+import numpy as np
+
+from render import DEFAULT_TINT, palette_avg
 
 # ---------------- 설정 ----------------
 CONTRIB_DAYS = 7              # contribution 을 셀 기간 (일)
@@ -27,6 +30,8 @@ CONTRIB_FULL = 70             # 이 수에 닿으면 최대 크기 (하루 10개
 MIN_SCALE, MAX_SCALE = 0.55, 1.0
 GITHUB_POLL_S = 15 * 60       # 깃허브 확인 주기 (초)
 GITHUB_DAYS = 14              # 언어 계산: 이 기간 안에 푸시한 저장소만 봄
+MIX_TOP = 3                   # 색을 섞을 때 비중 큰 언어 몇 개까지 쓸지
+MIX_MIN_SHARE = 0.12          # 이보다 비중이 작은 언어는 섞지 않음 (색이 탁해지지 않게)
 STATUS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "status.txt")
 
 # 깃허브(linguist) 언어 색
@@ -49,6 +54,68 @@ def lang_tint(lang):
     r, g, b = (int(hx[i:i + 2], 16) / 255 for i in (1, 3, 5))
     m = max(r, g, b, 1e-3)
     return (r / m, g / m, b / m)
+
+
+def lang_weights(shares):
+    """{언어: 비중} → ALL_LANGS 순서의 비중 벡터. 색 목록에 없는 언어는 뺌 (전부 모르면 기본색)
+    언어 순서가 고정이라 비중만 서서히 바꿔도 색이 부드럽게 넘어감 (배경화면에서 씀)"""
+    w = np.zeros(len(ALL_LANGS), np.float32)
+    for lang, v in (shares or {}).items():
+        if lang in LANG_COLORS and v > 0:
+            w[ALL_LANGS.index(lang)] = v
+    if w.sum() <= 0:
+        w[-1] = 1.0
+    return w / w.sum()
+
+
+def weights_palette(w):
+    """비중 벡터 → render 가 쓰는 팔레트 (K, 4)"""
+    return np.column_stack([ALL_TINTS, w]).astype(np.float32)
+
+
+def lang_palette(shares):
+    """{언어: 비중} → 팔레트. 언어마다 비중만큼 원반 둘레를 맡아 같이 돌며 섞임"""
+    return weights_palette(lang_weights(shares))
+
+
+def mix_tint(shares):
+    """{언어: 비중} → 빛처럼 섞은 한 가지 색 (배경 은은한 빛에 씀)"""
+    return palette_avg(lang_palette(shares))
+
+
+def pick_shares(score):
+    """언어 점수 → 섞을 언어와 비중 (합 1). 비중 큰 MIX_TOP 개 중 MIX_MIN_SHARE 이상만"""
+    known = {k: v for k, v in score.items() if k in LANG_COLORS and v > 0} or dict(score)
+    tot = sum(known.values())
+    if not tot:
+        return {}
+    top = sorted(known.items(), key=lambda kv: -kv[1])[:MIX_TOP]
+    keep = [(k, v) for k, v in top if v / tot >= MIX_MIN_SHARE] or top[:1]
+    s = sum(v for _, v in keep)
+    return {k: v / s for k, v in keep}
+
+
+def parse_langs(text):
+    """테스트용 언어 지정 문자열 → 비중. 'Kotlin'  /  'Python,Kotlin'  /  'Python:3,Kotlin:1'"""
+    if not text:
+        return {}
+    out = {}
+    for part in text.split(","):
+        name, _, w = part.strip().partition(":")
+        if name:
+            out[name.strip()] = float(w) if w else 1.0
+    tot = sum(out.values()) or 1
+    return {k: v / tot for k, v in out.items()}
+
+
+def describe_langs(shares):
+    if not shares:
+        return "모름(주황)"
+    return " · ".join(f"{k} {round(v * 100)}%" for k, v in sorted(shares.items(), key=lambda kv: -kv[1]))
+
+
+ALL_LANGS = list(LANG_COLORS) + [None]          # None: 기본색(주황)
+ALL_TINTS = np.array([lang_tint(k) for k in LANG_COLORS] + [DEFAULT_TINT], np.float32)
 
 
 def contrib_to_scale(count):
@@ -95,8 +162,8 @@ def github_contributions(login=None, days=CONTRIB_DAYS):
     return node["contributionsCollection"]["contributionCalendar"]["totalContributions"]
 
 
-def github_language(login=None):
-    """최근 푸시한 저장소들의 주 언어 중 가장 비중 큰 것 (gh CLI 로그인 필요)"""
+def github_languages(login=None):
+    """최근 푸시한 저장소들의 주 언어별 비중 {언어: 0~1} (gh CLI 로그인 필요)"""
     path = f"users/{login}/repos?sort=pushed&per_page=20" if login else "user/repos?sort=pushed&per_page=20"
     now = dt.datetime.now(dt.timezone.utc)
     score = {}
@@ -108,14 +175,15 @@ def github_language(login=None):
         if age > GITHUB_DAYS:
             continue
         score[lang] = score.get(lang, 0) + math.exp(-age / 3)   # 최근일수록 큰 가중치
-    return max(score, key=score.get) if score else None
+    return pick_shares(score)
 
 
 class Triggers:
     def __init__(self, lang_override=None, contrib_override=None):
-        self.lang = lang_override
+        """lang_override: 'Kotlin' 또는 'Python:3,Kotlin:1' 처럼 지정하면 깃허브 대신 그 색을 씀"""
+        self.langs = parse_langs(lang_override)
         self.contrib = contrib_override if contrib_override is not None else 0
-        self.target_tint = lang_tint(self.lang)
+        self.target_weights = lang_weights(self.langs)
         self.target_scale = contrib_to_scale(self.contrib)
         self._lang_fixed = lang_override is not None
         self._contrib_fixed = contrib_override is not None
@@ -135,17 +203,17 @@ class Triggers:
                     errs.append(f"contribution 확인 실패: {e}")
             if not self._lang_fixed:
                 try:
-                    lang = github_language()
-                    if lang:
-                        self.lang = lang
-                        self.target_tint = lang_tint(lang)
+                    langs = github_languages()
+                    if langs:
+                        self.langs = langs
+                        self.target_weights = lang_weights(langs)
                 except Exception as e:  # noqa: BLE001
                     errs.append(f"언어 확인 실패: {e}")
             self._log("; ".join(errs))
             time.sleep(GITHUB_POLL_S)
 
     def _log(self, err=None):
-        line = (f"{time.strftime('%Y-%m-%d %H:%M:%S')}  언어: {self.lang or '모름(주황)'}  "
+        line = (f"{time.strftime('%Y-%m-%d %H:%M:%S')}  언어: {describe_langs(self.langs)}  "
                 f"최근 {CONTRIB_DAYS}일 contribution: {self.contrib}  크기: {self.target_scale:.2f}")
         if err:
             line += f"  ({err})"

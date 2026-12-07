@@ -29,3 +29,9 @@ for lang in langs:
     name = "default" if lang == "(기본)" else lang.lower().replace("+", "p").replace("#", "sharp").replace(" ", "_")
     save_png(os.path.join(OUT, "colors", f"{name}.png"), render.render_still(360, 220, 300, 0.86, tint))
     print(lang, name)
+
+# 여러 언어를 섞은 예시
+for spec, name in [("Python:3,Kotlin:2", "mix_python_kotlin"), ("TypeScript:2,Rust:1,Shell:1", "mix_ts_rust_shell")]:
+    save_png(os.path.join(OUT, f"{name}.png"),
+             render.render_still(480, 240, 400, 0.86, tg.lang_palette(tg.parse_langs(spec))))
+    print(spec, name)

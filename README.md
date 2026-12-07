@@ -14,7 +14,7 @@
 | --- | --- |
 | 형태 | Windows 배경화면 (바탕화면 아이콘 뒤에 그림) |
 | 모양 | 인터스텔라의 가르강튀아를 참고한 블랙홀. 비스듬히 지나는 원반 선 + 검은 원을 감싸는 빛 고리 |
-| 색 트리거 | 깃허브에서 최근 푸시한 저장소들의 주 언어 |
+| 색 트리거 | 깃허브에서 최근 푸시한 저장소들의 주 언어 (여러 언어면 비중대로 섞음) |
 | 크기 트리거 | 최근 7일 동안의 깃허브 contribution 수 |
 | 실행 환경 | 배경화면: Windows 11, Python 3.13, numpy / 프로필 GIF: GitHub Actions |
 | 종료 | `Ctrl + Alt + Q` (끄면 원래 배경화면으로 돌아감) |
@@ -25,9 +25,18 @@
 
 - `gh` CLI로 최근 푸시한 저장소 20개를 가져온다.
 - 최근 14일 안에 푸시한 저장소만 보고, 저장소마다 주 언어에 점수를 준다. 최근일수록 점수가 크다 (`exp(-지난 일수 / 3)`).
-- 점수가 가장 큰 언어의 깃허브 공식 색이 블랙홀 빛의 색이 된다. 블랙홀 주변 배경 빛도 같은 색으로 물든다.
-- 15분마다 다시 확인하고, 색이 바뀌면 몇 초에 걸쳐 서서히 섞인다.
-- 언어를 알 수 없으면 기본색(주황)을 쓴다.
+- 점수 비중대로 언어들의 깃허브 공식 색을 섞는다. 점수가 큰 순서로 3개까지 쓰고, 비중이 12%보다 작은 언어는 뺀다 (색이 탁해지지 않게).
+- 한 가지 색으로 평균 내지 않는다. 파랑과 노랑을 평균 내면 거의 흰색이 되기 때문이다. 대신 **언어마다 비중만큼 원반 둘레를 나눠 맡고, 원반과 함께 돌면서 경계에서 부드럽게 섞인다.** 빛 고리와 원반 선 양쪽 끝 빛도 각도마다 다른 언어 색을 띤다.
+- 블랙홀 주변 배경 빛은 언어 색들을 빛처럼 섞은 한 가지 색으로 물든다.
+- 15분마다 다시 확인하고, 비중이 바뀌면 몇 초에 걸쳐 서서히 넘어간다.
+- 언어를 알 수 없으면 기본색(주황)을 쓴다. 색 목록에 없는 언어는 섞을 때 뺀다.
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/mix_python_kotlin.png" width="360"><br>Python 60% · Kotlin 40%</td>
+    <td align="center"><img src="docs/mix_ts_rust_shell.png" width="360"><br>TypeScript 50% · Rust 25% · Shell 25%</td>
+  </tr>
+</table>
 
 ### 2.2 크기: 최근 7일 contribution
 
@@ -108,17 +117,17 @@ GitHub Actions가 6시간마다 블랙홀 GIF(840×300, 약 1~1.5MB)를 새로 �
 로컬에서 미리 보기:
 
 ```powershell
-python tools/make_profile.py --lang Kotlin --contrib 40 --out dist/blackhole.gif
+python tools/make_profile.py --lang Python:3,Kotlin:2 --contrib 40 --out dist/blackhole.gif
 ```
 
 | 옵션 | 기본값 | 설명 |
 | --- | --- | --- |
 | `--login <아이디>` | - | 이 사용자의 공개 정보로 계산. 없으면 `gh` 로그인한 본인 |
-| `--lang`, `--contrib` | - | 깃허브 조회 대신 값을 직접 지정 |
+| `--lang`, `--contrib` | - | 깃허브 조회 대신 값을 직접 지정. 언어는 `Kotlin` 또는 `Python:3,Kotlin:2`처럼 비중과 함께 |
 | `--width`, `--height` | 840, 300 | GIF 크기 |
 | `--fps`, `--seconds` | 12, 5 | 프레임 수, 반복 길이 |
 
-GIF 옆에 `status.json`(언어, 7일 contribution, 크기)도 같이 올라간다.
+GIF 옆에 `status.json`(언어별 비중, 7일 contribution, 크기)도 같이 올라간다.
 
 ## 5. 파일 구성
 
@@ -133,7 +142,7 @@ GIF 옆에 `status.json`(언어, 7일 contribution, 크기)도 같이 올라간�
 | `.github/workflows/profile.yml` | 6시간마다 프로필 GIF를 다시 만들어 `output` 브랜치에 올림 |
 | `docs/` | README 이미지 |
 | `_lib/` | numpy 설치 위치 (git 제외) |
-| `status.txt` | 현재 언어·contribution·크기를 15분마다 기록 (git 제외) |
+| `status.txt` | 현재 언어별 비중·contribution·크기를 15분마다 기록 (git 제외) |
 
 ## 6. 설치와 실행
 
@@ -154,12 +163,12 @@ GIF 옆에 `status.json`(언어, 7일 contribution, 크기)도 같이 올라간�
 트리거 값을 직접 지정해서 색과 크기를 미리 볼 수 있다.
 
 ```powershell
-pythonw blackhole.py --lang Kotlin --contrib 40
+pythonw blackhole.py --lang Python:3,Kotlin:2 --contrib 40
 ```
 
 | 옵션 | 설명 |
 | --- | --- |
-| `--lang <언어>` | 깃허브 대신 지정한 언어 색을 쓴다 |
+| `--lang <언어>` | 깃허브 대신 지정한 언어 색을 쓴다. `Python:3,Kotlin:2`처럼 여러 개를 비중과 함께 줄 수 있다 |
 | `--contrib <수>` | 깃허브 대신 지정한 7일 contribution 수로 크기를 정한다 |
 | `--overlay` | 배경화면 대신 모든 창 위에 띄운다 |
 | `--bench` | 한 프레임 계산 시간만 재고 끝낸다 |
@@ -176,6 +185,7 @@ pythonw blackhole.py --lang Kotlin --contrib 40
 | `PITCH_DEG` | 4.5 | 앞으로 숙인 각도. 0이면 정확히 옆모습 |
 | `ROLL_DEG` | 12 | 원반 선이 기울어진 각도. 0이면 수평 |
 | `HORIZON` | 0.24 | 사건의 지평선(검은 원) 크기 |
+| `MIX_SHARPNESS` | 2.5 | 여러 언어 색 경계의 선명함. 작을수록 뿌옇게 섞인다 |
 
 `triggers.py` 위쪽:
 
@@ -186,6 +196,8 @@ pythonw blackhole.py --lang Kotlin --contrib 40
 | `MIN_SCALE`, `MAX_SCALE` | 0.55, 1.0 | 크기 범위 |
 | `GITHUB_DAYS` | 14 | 언어 계산에 넣는 기간 (일) |
 | `GITHUB_POLL_S` | 900 | 확인 주기 (초) |
+| `MIX_TOP` | 3 | 색을 섞을 최대 언어 수 |
+| `MIX_MIN_SHARE` | 0.12 | 이보다 비중이 작은 언어는 섞지 않음 |
 | `LANG_COLORS` | - | 언어별 색 |
 
 ## 8. 성능

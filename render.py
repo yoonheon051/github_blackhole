@@ -3,6 +3,9 @@
 - BlackHoleRenderer: 블랙홀(강착원반·빛 고리·그림자) 계산
 - make_space_background: 별이 박힌 우주 배경
 - render_still: 배경 + 블랙홀을 합친 한 장 (RGB uint8)
+
+빛 색(tint)은 (R, G, B) 한 가지 색이거나, 여러 색을 섞는 팔레트 (K, 4) 배열 [R, G, B, 비중] 이다.
+팔레트면 색마다 비중만큼 원반 둘레를 나눠 맡고, 원반과 함께 돌며 경계에서 부드럽게 섞인다.
 """
 import math
 
@@ -17,6 +20,46 @@ TILT = math.sin(math.radians(PITCH_DEG))   # 원반이 화면에서 납작해지
 ROLL_DEG = 12           # 블랙홀 전체 기울기 (양수: 원반 선이 오른쪽 위로 올라감)
 HORIZON = 0.24         # 사건의 지평선(검은 원) 반지름, 창 반지름 대비
 STAR_DENSITY = 1 / 700  # 픽셀당 별 개수
+MIX_SHARPNESS = 2.5    # 여러 색을 섞을 때 색 경계의 선명함 (클수록 또렷, 작을수록 뿌옇게 섞임)
+
+
+def as_palette(tint):
+    """(R, G, B) 또는 팔레트 → (K, 4) float32 팔레트 [R, G, B, 비중]"""
+    a = np.asarray(tint, np.float32)
+    if a.ndim == 1:
+        return np.array([[a[0], a[1], a[2], 1.0]], np.float32)
+    return a
+
+
+def palette_avg(tint):
+    """팔레트 전체를 빛처럼 섞은 한 가지 색 (배경 은은한 빛 등에 씀). 가장 밝은 채널을 1로"""
+    p = as_palette(tint)
+    w = np.clip(p[:, 3], 0, None)
+    if w.sum() <= 0:
+        return DEFAULT_TINT
+    lin = (p[:, :3] ** 2.2 * w[:, None]).sum(0) / w.sum()
+    c = lin ** (1 / 2.2)
+    return tuple(float(x) for x in c / max(c.max(), 1e-3))
+
+
+def palette_colors(tint, angle):
+    """각도(라디안 배열)마다의 색 → (3, N) 배열. 한 가지 색이면 그 색 그대로 (스칼라 3개)"""
+    p = as_palette(tint)
+    w = np.clip(p[:, 3], 0, None)
+    tot = w.sum()
+    use = np.flatnonzero(w > tot * 1e-3) if tot > 0 else np.array([], int)
+    if len(use) <= 1:
+        c = p[use[0], :3] if len(use) else np.array(DEFAULT_TINT, np.float32)
+        return tuple(float(x) for x in c)
+    frac = w / tot
+    centers = 2 * np.pi * (np.cumsum(frac) - frac / 2)   # 비중만큼 둘레를 차지하도록 중심 배치
+    acc = np.zeros((3, angle.size), np.float32)
+    norm = np.zeros(angle.size, np.float32)
+    for k in use:
+        m = frac[k] * np.exp(MIX_SHARPNESS * (np.cos(angle - centers[k]) - 1))
+        norm += m
+        acc += m * p[k, :3, None]
+    return acc / np.maximum(norm, 1e-6)
 
 
 class BlackHoleRenderer:
@@ -171,13 +214,20 @@ class BlackHoleRenderer:
         return B, G, R, np.clip(a, 0, 1)
     def compute_static(self, tint):
         """고정 픽셀(self.act[n_dyn:]) 값. 색이 바뀔 때만 다시 계산"""
-        key = tuple(round(float(c), 3) for c in tint)
+        key = np.round(as_palette(tint), 3).tobytes()
         if key != self._static_key:
             n = self.n_dyn
             g = self.glow_act[n:]
-            self._static = self._composite(np.zeros_like(g), g, self.shadow_act[n:], tint)
+            self._static = self._composite(np.zeros_like(g), g, self.shadow_act[n:],
+                                           palette_colors(tint, self._glow_angle()[n:]))
             self._static_key = key
         return self._static
+
+    def _glow_angle(self):
+        """움직이지 않는 빛의 색을 정할 각도 (빛 고리 기준 각도)"""
+        if not hasattr(self, "_act_th"):
+            self._act_th = self.th.reshape(-1)[self.act]
+        return self._act_th
 
     def compute(self, t, tint=DEFAULT_TINT, dyn_only=False):
         """빛이 있는 픽셀(self.act)의 B, G, R(premultiplied), alpha 값 (0~1)
@@ -187,8 +237,26 @@ class BlackHoleRenderer:
         disk = np.zeros(n, np.float32)
         ring = self.glow_act[:n].copy()
         disk[self.d_pos] = self.d_amp * self._streaks(self.d_th, self.d_sp, t * w, self.d_speed)
-        ring[self.r_pos] += self.r_amp * (0.75 + 0.25 * self._streaks(self.r_th, 0.0, t * w * 1.6, 1.0))
-        dyn = self._composite(disk, ring, self.shadow_act[:n], tint)
+        ring_mov = self.r_amp * (0.75 + 0.25 * self._streaks(self.r_th, 0.0, t * w * 1.6, 1.0))
+        ring[self.r_pos] += ring_mov
+        p = as_palette(tint)
+        if (p[:, 3] > p[:, 3].sum() * 1e-3).sum() <= 1:     # 한 가지 색: 빠른 길
+            col = palette_colors(p, None)
+        else:
+            # 원반·고리·고정 빛이 각자 자기 각도의 색을 갖고, 밝기 비율대로 섞음
+            # 원반 색은 흐름 무늬와 같이 돌고(나선 포함), 고리 색은 고리 회전 속도로 돎
+            c_disk = palette_colors(p, self.d_th - t * w * self.d_speed + self.d_sp)
+            c_ring = palette_colors(p, self.r_th - t * w * 1.6)
+            c_glow = palette_colors(p, self._glow_angle()[:n])
+            g = self.glow_act[:n]
+            num = c_glow * g
+            num[:, self.r_pos] += c_ring * ring_mov
+            lum = ring * 0.72
+            num *= 0.72
+            num[:, self.d_pos] += c_disk * (disk[self.d_pos] * 0.55)
+            lum = lum + disk * 0.55
+            col = num / np.maximum(lum, 1e-6)
+        dyn = self._composite(disk, ring, self.shadow_act[:n], col)
         if dyn_only:
             return dyn
         st = self.compute_static(tint)
@@ -245,7 +313,7 @@ def render_still(w_out, h_out, size, scale, tint, t=1.3, renderer=None, backgrou
     if background is None:
         background = make_space_background(w, h, cx, cy, size / 2 * HORIZON)
     bg, glow = background
-    bg = np.clip(bg + glow[..., None] * np.array(tint[::-1], np.float32), 0, 1)   # BGR
+    bg = np.clip(bg + glow[..., None] * np.array(palette_avg(tint)[::-1], np.float32), 0, 1)   # BGR
     r = renderer or BlackHoleRenderer(size, scale)
     B, G, R, a = r.compute(t, tint)
     x0, y0 = cx - size // 2, cy - size // 2

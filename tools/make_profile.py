@@ -1,6 +1,6 @@
 """깃허브 프로필(README)용 움직이는 블랙홀 GIF 만들기
 
-- 색: 최근 푸시한 저장소의 주 언어, 크기: 최근 7일 contribution 수 (triggers.py 와 같은 기준)
+- 색: 최근 푸시한 저장소들의 언어 비중대로 섞은 색, 크기: 최근 7일 contribution 수 (triggers.py 와 같은 기준)
 - 강착원반이 도는 모습을 이음매 없이 반복되는 GIF 로 저장
 
 실행 예:
@@ -25,7 +25,7 @@ import triggers as tg  # noqa: E402
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--login", help="깃허브 아이디. 없으면 gh 로그인한 본인(비공개 포함)")
-    ap.add_argument("--lang", help="언어를 직접 지정 (조회 안 함)")
+    ap.add_argument("--lang", help="언어를 직접 지정 (조회 안 함). 예: Kotlin  /  Python:3,Kotlin:1")
     ap.add_argument("--contrib", type=int, help="최근 7일 contribution 수를 직접 지정 (조회 안 함)")
     ap.add_argument("--out", default="dist/blackhole.gif")
     ap.add_argument("--width", type=int, default=840)
@@ -34,16 +34,16 @@ def main():
     ap.add_argument("--seconds", type=float, default=5.0, help="한 바퀴(반복) 길이")
     a = ap.parse_args()
 
-    lang = a.lang
-    if lang is None:
+    langs = tg.parse_langs(a.lang)
+    if a.lang is None:
         try:
-            lang = tg.github_language(a.login)
+            langs = tg.github_languages(a.login)
         except Exception as e:  # noqa: BLE001  언어를 몰라도 기본색으로 계속
             print(f"언어 확인 실패: {e}", file=sys.stderr)
     contrib = a.contrib if a.contrib is not None else tg.github_contributions(a.login)
-    tint = tg.lang_tint(lang)
+    tint = tg.lang_palette(langs)
     scale = tg.contrib_to_scale(contrib)
-    print(f"언어: {lang or '모름(주황)'}  최근 {tg.CONTRIB_DAYS}일 contribution: {contrib}  크기: {scale:.2f}")
+    print(f"언어: {tg.describe_langs(langs)}  최근 {tg.CONTRIB_DAYS}일 contribution: {contrib}  크기: {scale:.2f}")
 
     W, H = a.width, a.height
     size = int(H * 1.9) // 2 * 2          # 원반 선이 화면 양옆까지 길게 뻗도록 세로보다 크게 그림
@@ -73,7 +73,7 @@ def main():
 
     # 프로필에서 쓸 수 있게 현재 값도 같이 저장
     with open(os.path.join(os.path.dirname(os.path.abspath(a.out)), "status.json"), "w", encoding="utf-8") as f:
-        json.dump({"language": lang, "contributions_7d": contrib, "scale": round(scale, 3)}, f, ensure_ascii=False)
+        json.dump({"languages": {k: round(v, 3) for k, v in langs.items()}, "contributions_7d": contrib, "scale": round(scale, 3)}, f, ensure_ascii=False)
 
 
 if __name__ == "__main__":

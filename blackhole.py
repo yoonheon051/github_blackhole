@@ -20,8 +20,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "_li
 import numpy as np  # noqa: E402
 import threading  # noqa: E402
 
-from render import HORIZON, BlackHoleRenderer, make_space_background  # noqa: E402
-from triggers import Triggers  # noqa: E402
+from render import HORIZON, BlackHoleRenderer, make_space_background, palette_avg  # noqa: E402
+from triggers import Triggers, weights_palette  # noqa: E402
 
 # ---------------- 설정 ----------------
 # 모양 설정(회전 속도·기울기·지평선 크기 등)은 render.py 위쪽에 있음
@@ -107,15 +107,17 @@ class HoleController:
     def __init__(self, size, triggers):
         self.size = size
         self.triggers = triggers
-        self.tint = np.array(triggers.target_tint, np.float32)
+        self.weights = np.array(triggers.target_weights, np.float32)   # 언어별 비중 (서서히 바뀜)
         self.renderer = BlackHoleRenderer(size, triggers.target_scale)
         self.version = 0          # 그림이 바뀔 때마다 1씩 (배경화면 모드에서 영역 다시 칠할 때 씀)
         self._next = None
         self._building = False
 
     def update(self, dt):
-        target = np.array(self.triggers.target_tint, np.float32)
-        self.tint += (target - self.tint) * (1 - math.exp(-dt / 1.5))
+        target = np.array(self.triggers.target_weights, np.float32)
+        self.weights += (target - self.weights) * (1 - math.exp(-dt / 1.5))
+        if np.abs(target - self.weights).max() < 1e-3:
+            self.weights[:] = target
 
         if self._next is not None:
             self.renderer, self._next = self._next, None
@@ -134,17 +136,26 @@ class HoleController:
             self._building = False
 
     def compute(self, t, dyn_only=False):
-        return self.renderer.compute(t, tuple(self.tint), dyn_only)
+        return self.renderer.compute(t, self.palette, dyn_only)
 
     def compute_static(self):
-        return self.renderer.compute_static(tuple(self.tint))
+        return self.renderer.compute_static(self.palette)
 
     def frame(self, t):
-        return self.renderer.frame(t, tuple(self.tint))
+        return self.renderer.frame(t, self.palette)
+
+    @property
+    def palette(self):
+        return weights_palette(self.weights)
+
+    @property
+    def tint(self):
+        """섞은 한 가지 색 (배경 은은한 빛에 씀)"""
+        return np.array(palette_avg(self.palette), np.float32)
 
 
 def parse_overrides():
-    """테스트용: --lang Kotlin  /  --contrib 40  로 트리거 값을 직접 지정"""
+    """테스트용: --lang Kotlin (또는 Python:3,Kotlin:1)  /  --contrib 40  로 트리거 값을 직접 지정"""
     lang = contrib = None
     a = sys.argv
     if "--lang" in a:
@@ -359,14 +370,14 @@ def main_wallpaper():
     region = np.zeros((size * size, 3), np.uint8)      # 블랙홀 영역 (배경 + 블랙홀)
     region_view = region.reshape(size, size, 3)[ry, rx]
     region_bg = np.zeros((size, size, 3), np.float32)
-    region_bg_u8 = act_bg = bg_tint = None
+    region_bg_u8 = act_bg = bg_weights = None
     act = hole.renderer.act
 
     def paint_background(tint):
         """우주 배경 + 언어 색 빛을 화면 전체에 다시 칠함 (색이 바뀔 때만, 무거움)"""
-        nonlocal region_bg_u8, act_bg, bg_tint
-        bg_tint = np.array(tint, np.float32)
-        bgr = bg_tint[::-1]
+        nonlocal region_bg_u8, act_bg, bg_weights
+        bg_weights = hole.weights.copy()
+        bgr = np.array(tint, np.float32)[::-1]
         bg = bg_static + glow[..., None] * bgr
         np.clip(bg, 0, 1, out=bg)
         canvas[..., :3] = (bg * 255).astype(np.uint8)
@@ -443,7 +454,7 @@ def main_wallpaper():
                 act_bg = region_bg.reshape(-1, 3)[act]
                 paint_static()
             # 언어 색이 바뀌는 중이면 배경 빛도 따라 바꿈 (0.4초에 한 번만)
-            if np.abs(hole.tint - bg_tint).max() > 0.02 and start - last_bg > 0.4:
+            if np.abs(hole.weights - bg_weights).max() > 0.01 and start - last_bg > 0.4:
                 last_bg = start
                 paint_background(hole.tint)
                 user32.InvalidateRect(hwnd, None, False)
