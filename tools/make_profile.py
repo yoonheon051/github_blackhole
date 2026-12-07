@@ -1,7 +1,8 @@
-"""깃허브 프로필(README)용 움직이는 블랙홀 GIF 만들기
+"""깃허브 프로필(README)용 움직이는 블랙홀 GIF + 폰 배경화면·위젯 이미지 만들기
 
 - 색: 최근 푸시한 저장소들의 언어 비중대로 섞은 색, 크기: 최근 7일 contribution 수 (triggers.py 와 같은 기준)
 - 강착원반이 도는 모습을 이음매 없이 반복되는 GIF 로 저장
+- 같은 폴더의 phone/ 에 폰 배경화면(wallpaper.png)과 위젯 이미지(widget.png, widget_wide.png)도 저장
 
 실행 예:
   python tools/make_profile.py --login yoonheon051 --out dist/blackhole.gif
@@ -9,6 +10,7 @@
 필요: numpy, Pillow, (조회할 때) gh CLI
 """
 import argparse
+import datetime as dt
 import json
 import os
 import sys
@@ -16,7 +18,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import numpy as np  # noqa: E402
-from PIL import Image  # noqa: E402
+from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 
 import render  # noqa: E402
 import triggers as tg  # noqa: E402
@@ -32,6 +34,8 @@ def main():
     ap.add_argument("--height", type=int, default=300)
     ap.add_argument("--fps", type=int, default=12)
     ap.add_argument("--seconds", type=float, default=5.0, help="한 바퀴(반복) 길이")
+    ap.add_argument("--phone-size", default="1080x2400", help="폰 배경화면 크기 (가로x세로)")
+    ap.add_argument("--no-phone", action="store_true", help="폰 배경화면·위젯 이미지는 만들지 않음")
     a = ap.parse_args()
 
     langs = tg.parse_langs(a.lang)
@@ -71,9 +75,56 @@ def main():
                  optimize=False, disposal=1)
     print(f"저장: {a.out} ({os.path.getsize(a.out) / 1e6:.2f} MB, {n} 프레임)")
 
-    # 프로필에서 쓸 수 있게 현재 값도 같이 저장
-    with open(os.path.join(os.path.dirname(os.path.abspath(a.out)), "status.json"), "w", encoding="utf-8") as f:
-        json.dump({"languages": {k: round(v, 3) for k, v in langs.items()}, "contributions_7d": contrib, "scale": round(scale, 3)}, f, ensure_ascii=False)
+    out_dir = os.path.dirname(os.path.abspath(a.out))
+    if not a.no_phone:
+        pw, ph = (int(x) for x in a.phone_size.lower().split("x"))
+        make_phone(os.path.join(out_dir, "phone"), pw, ph, tint, scale, langs, contrib)
+
+    # 프로필·위젯 앱에서 쓸 수 있게 현재 값도 같이 저장
+    with open(os.path.join(out_dir, "status.json"), "w", encoding="utf-8") as f:
+        json.dump({"languages": {k: round(v, 3) for k, v in langs.items()},
+                   "languages_text": tg.describe_langs(langs) if langs else "",
+                   "contributions_7d": contrib, "scale": round(scale, 3),
+                   "updated_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},
+                  f, ensure_ascii=False)
+
+
+def caption(img, lines):
+    """이미지 아래쪽에 어두운 그라데이션을 깔고 글씨를 씀"""
+    w, h = img.size
+    fs = max(14, round(min(w, h) * 0.05))
+    try:
+        font = ImageFont.load_default(size=fs)
+    except TypeError:                      # 오래된 Pillow: 크기 지정 불가
+        font = ImageFont.load_default()
+    band = int(fs * (len(lines) * 1.35 + 1.6))
+    shade = np.linspace(0, 0.75, band, dtype=np.float32)[:, None, None]
+    arr = np.asarray(img, np.float32)
+    arr[h - band:] *= 1 - shade
+    img = Image.fromarray(arr.astype(np.uint8))
+    d = ImageDraw.Draw(img)
+    y = h - band + int(fs * 0.9)
+    for text, alpha in lines:
+        d.text((int(fs * 0.9), y), text, font=font, fill=(int(235 * alpha), int(240 * alpha), int(255 * alpha)))
+        y += int(fs * 1.35)
+    return img
+
+
+def make_phone(out, pw, ph, tint, scale, langs, contrib):
+    """폰 배경화면(잠금화면 시계를 피해 블랙홀을 조금 아래에)과 위젯 이미지"""
+    os.makedirs(out, exist_ok=True)
+    size = int(pw * 1.5) // 2 * 2
+    Image.fromarray(render.render_at(pw, ph, size, scale * 0.8, tint, center=(0.5, 0.6))).save(
+        os.path.join(out, "wallpaper.png"), optimize=True)
+
+    lines = [(tg.describe_langs(langs) if langs else "-", 1.0),
+             (f"{contrib} contributions / {tg.CONTRIB_DAYS}d", 0.7)]
+    for name, (w, h), center in [("widget.png", (800, 800), (0.5, 0.42)),
+                                 ("widget_wide.png", (1200, 560), (0.5, 0.44))]:
+        size = int(min(w, h) * 1.6) // 2 * 2
+        img = Image.fromarray(render.render_at(w, h, size, scale * 0.7, tint, center=center))
+        caption(img, lines).save(os.path.join(out, name), optimize=True)
+    print(f"폰 이미지 저장: {out}")
 
 
 if __name__ == "__main__":

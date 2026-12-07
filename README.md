@@ -126,10 +126,67 @@ python tools/make_profile.py --lang Python:3,Kotlin:2 --contrib 40 --out dist/bl
 | `--lang`, `--contrib` | - | 깃허브 조회 대신 값을 직접 지정. 언어는 `Kotlin` 또는 `Python:3,Kotlin:2`처럼 비중과 함께 |
 | `--width`, `--height` | 840, 300 | GIF 크기 |
 | `--fps`, `--seconds` | 12, 5 | 프레임 수, 반복 길이 |
+| `--phone-size` | 1080x2400 | 폰 배경화면 크기. 폰 해상도에 맞추려면 워크플로에서 바꾼다 |
+| `--no-phone` | - | 폰 이미지는 만들지 않음 |
 
-GIF 옆에 `status.json`(언어별 비중, 7일 contribution, 크기)도 같이 올라간다.
+GIF 옆에 `status.json`(언어별 비중, 7일 contribution, 크기, 갱신 시각)과 폰 이미지(`phone/`)도 같이 올라간다.
 
-## 5. 파일 구성
+## 5. 폰 배경화면·위젯 (Android)
+
+워크플로가 GIF를 만들 때 폰용 이미지도 같이 만들어 `output` 브랜치의 `phone/` 폴더에 올린다. 주소가 항상 같아서 폰은 6시간마다 바뀌는 이미지를 받아 오기만 하면 된다.
+
+| 파일 | 크기 | 주소 |
+| --- | --- | --- |
+| 배경화면·잠금화면 | 1080×2400 | `https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/phone/wallpaper.png` |
+| 위젯 (정사각형) | 800×800 | `https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/phone/widget.png` |
+| 위젯 (가로) | 1200×560 | `https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/phone/widget_wide.png` |
+| 현재 값 (JSON) | - | `https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/status.json` |
+
+- 배경화면은 잠금화면 시계를 피하려고 블랙홀을 화면 높이 60% 위치에 둔다.
+- 위젯 이미지에는 언어 비중과 7일 contribution 수가 적혀 있다.
+- 정지 이미지다. 움직이는 배경화면은 라이브 배경화면 앱이 따로 필요하다.
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/phone_wallpaper.png" width="200"><br>배경화면</td>
+    <td align="center"><img src="docs/phone_widget.png" width="260"><br>위젯</td>
+  </tr>
+</table>
+
+### 5.1 배경화면·잠금화면 자동으로 바꾸기 (MacroDroid)
+
+[MacroDroid](https://play.google.com/store/apps/details?id=com.arlosoft.macrodroid)(무료, 매크로 5개까지)로 매크로를 하나 만든다.
+
+1. **트리거**: 날짜/시간 → 일정 간격(Regular Interval) → 6시간. 또는 날짜/시간 → 요일/시각(Day/Time)으로 매일 아침 한 번.
+2. **액션 1**: 연결 → HTTP 요청(HTTP Request)
+   - 방법 `GET`, URL은 위 배경화면 주소
+   - 응답 저장(Save response to file)을 켜고 `Download/blackhole.png`처럼 경로 지정
+3. **액션 2**: 기기 설정 → 배경화면 설정(Set Wallpaper)
+   - 이미지: 위에서 저장한 `blackhole.png`
+   - 대상: 홈 화면, 잠금화면, 또는 둘 다
+4. (선택) **제약 조건**: Wi-Fi 연결됨. 이미지가 300KB 정도라 모바일 데이터로 받아도 부담은 적다.
+
+Tasker를 쓴다면 `HTTP Request`(파일로 저장) → `Set Wallpaper` 순서로 같은 흐름을 만들면 된다.
+
+### 5.2 홈 화면 위젯 (KWGT)
+
+[KWGT](https://play.google.com/store/apps/details?id=org.kustom.widget)로 위젯을 만든다.
+
+1. 홈 화면에 KWGT 위젯(4×2 등)을 놓고 눌러서 편집기를 연다.
+2. **이미지** 항목을 추가하고, 비트맵(Bitmap) 옆 계산기 버튼을 눌러 수식으로 위젯 주소를 넣는다.
+   ```
+   https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/phone/widget_wide.png
+   ```
+   크기를 위젯에 맞추고 저장한다.
+3. 글씨를 직접 꾸미고 싶으면 글씨 없는 배경화면 이미지를 쓰고, **텍스트** 항목에 아래 수식으로 현재 값을 넣는다.
+   ```
+   $wg("https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/status.json", json, ".languages_text")$
+   $wg("https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/status.json", json, ".contributions_7d")$ contributions / 7d
+   ```
+
+KWGT는 웹 이미지·데이터를 자체 주기로 다시 받아 온다. 바로 갱신하려면 KWGT 설정에서 새로고침한다.
+
+## 6. 파일 구성
 
 | 파일 | 역할 |
 | --- | --- |
@@ -137,14 +194,14 @@ GIF 옆에 `status.json`(언어별 비중, 7일 contribution, 크기)도 같이 
 | `render.py` | 블랙홀·우주 배경 그리기 (numpy만 씀, 배경화면과 프로필 GIF가 같이 씀) |
 | `triggers.py` | 깃허브 언어 → 색, 최근 7일 contribution → 크기 |
 | `run_blackhole.bat` | 실행 파일 (콘솔 창 없이 실행) |
-| `tools/make_profile.py` | 프로필용 움직이는 GIF 생성 |
+| `tools/make_profile.py` | 프로필용 움직이는 GIF, 폰 배경화면·위젯 이미지 생성 |
 | `tools/make_previews.py` | README 미리보기 이미지 생성 |
-| `.github/workflows/profile.yml` | 6시간마다 프로필 GIF를 다시 만들어 `output` 브랜치에 올림 |
+| `.github/workflows/profile.yml` | 6시간마다 프로필 GIF와 폰 이미지를 다시 만들어 `output` 브랜치에 올림 |
 | `docs/` | README 이미지 |
 | `_lib/` | numpy 설치 위치 (git 제외) |
 | `status.txt` | 현재 언어별 비중·contribution·크기를 15분마다 기록 (git 제외) |
 
-## 6. 설치와 실행
+## 7. 설치와 실행
 
 1. Python 3.13을 설치한다.
 2. 이 폴더 안 `_lib`에 numpy를 설치한다.
@@ -173,7 +230,7 @@ pythonw blackhole.py --lang Python:3,Kotlin:2 --contrib 40
 | `--overlay` | 배경화면 대신 모든 창 위에 띄운다 |
 | `--bench` | 한 프레임 계산 시간만 재고 끝낸다 |
 
-## 7. 설정값
+## 8. 설정값
 
 `blackhole.py` 위쪽: `SIZE_RATIO`, `FPS` / `render.py` 위쪽: 나머지 모양 설정
 
@@ -200,13 +257,13 @@ pythonw blackhole.py --lang Python:3,Kotlin:2 --contrib 40
 | `MIX_MIN_SHARE` | 0.12 | 이보다 비중이 작은 언어는 섞지 않음 |
 | `LANG_COLORS` | - | 언어별 색 |
 
-## 8. 성능
+## 9. 성능
 
 - 움직이는 픽셀(원반, 고리)만 매 프레임 계산하고, 번지는 빛·소용돌이처럼 고정된 부분은 색이나 크기가 바뀔 때만 다시 계산한다. 매 프레임 계산은 약 3ms다.
 - 바탕화면이 보이는 동안 CPU는 한 코어의 약 60%를 쓴다. 대부분 매 프레임 큰 영역을 화면에 복사하는 비용이다.
 - 크기가 바뀔 때는 새 크기의 그림을 백그라운드 스레드에서 준비한 뒤 바꿔 끼운다.
 
-## 9. 한계
+## 10. 한계
 
 - 실제 중력렌즈 계산이 아니라 가르강튀아의 모양을 흉내 낸 그림이다.
 - 블랙홀은 주 모니터 중앙에만 그린다. 다른 모니터에는 별 배경만 나온다.

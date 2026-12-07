@@ -323,3 +323,21 @@ def render_still(w_out, h_out, size, scale, tint, t=1.3, renderer=None, backgrou
     ox, oy = (w - w_out) // 2, (h - h_out) // 2
     bg = bg[oy:oy + h_out, ox:ox + w_out]
     return np.ascontiguousarray((np.clip(bg[..., ::-1], 0, 1) * 255).astype(np.uint8))   # RGB
+
+
+def render_at(w_out, h_out, size, scale, tint, center=(0.5, 0.5), t=1.3):
+    """render_still 과 같지만 블랙홀 중심을 원하는 곳에 둠 (center: 화면 너비·높이 대비 비율)
+    블랙홀 그림 영역이 화면 밖으로 나가는 부분은 잘라냄. 폰 배경화면처럼 세로로 긴 화면용"""
+    cx, cy = int(w_out * center[0]), int(h_out * center[1])
+    bg, glow = make_space_background(w_out, h_out, cx, cy, size / 2 * HORIZON * scale)
+    bg = np.clip(bg + glow[..., None] * np.array(palette_avg(tint)[::-1], np.float32), 0, 1)   # BGR
+    r = BlackHoleRenderer(size, scale)
+    B, G, R, a = r.compute(t, tint)
+    x0, y0 = cx - size // 2, cy - size // 2
+    full = np.zeros((size * size, 4), np.float32)          # 블랙홀 영역: B, G, R(premultiplied), alpha
+    full[r.act] = np.stack([B, G, R, a], 1)
+    full = full.reshape(size, size, 4)
+    ys, xs = slice(max(y0, 0), min(y0 + size, h_out)), slice(max(x0, 0), min(x0 + size, w_out))
+    sub = full[ys.start - y0:ys.stop - y0, xs.start - x0:xs.stop - x0]
+    bg[ys, xs] = sub[..., :3] + (1 - sub[..., 3:]) * bg[ys, xs]
+    return np.ascontiguousarray((np.clip(bg[..., ::-1], 0, 1) * 255).astype(np.uint8))   # RGB

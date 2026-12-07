@@ -35,3 +35,18 @@ for spec, name in [("Python:3,Kotlin:2", "mix_python_kotlin"), ("TypeScript:2,Ru
     save_png(os.path.join(OUT, f"{name}.png"),
              render.render_still(480, 240, 400, 0.86, tg.lang_palette(tg.parse_langs(spec))))
     print(spec, name)
+
+# README 폰 미리보기 (줄인 크기)
+_pal = tg.lang_palette(tg.parse_langs("Python:3,Kotlin:2"))
+Image.fromarray(render.render_at(1080, 2400, 1620, 0.95 * 0.8, _pal, center=(0.5, 0.6))).resize((360, 800)).save(
+    os.path.join(OUT, "phone_wallpaper.png"), optimize=True)
+print("phone_wallpaper")
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import make_profile  # noqa: E402
+
+_w = Image.fromarray(render.render_at(800, 800, 1280, tg.contrib_to_scale(64) * 0.7, _pal, center=(0.5, 0.42)))
+make_profile.caption(_w, [(tg.describe_langs(tg.parse_langs("Python:3,Kotlin:2")), 1.0),
+                          ("64 contributions / 7d", 0.7)]).resize((400, 400)).save(
+    os.path.join(OUT, "phone_widget.png"), optimize=True)
+print("phone_widget")
