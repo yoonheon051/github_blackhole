@@ -1,10 +1,55 @@
+<div align="center">
+
 # github_blackhole
 
-![블랙홀 배경화면 미리보기](docs/hero.png)
+**내 깃허브 활동으로 자라는 블랙홀**
 
-깃허브 활동에 따라 모습이 바뀌는 **움직이는 블랙홀 배경화면**이다. 같은 블랙홀을 **깃허브 프로필(깃꾸)용 GIF**로도 만들 수 있다.
-바탕화면 아이콘 뒤, 별이 박힌 우주 배경 위에 블랙홀이 떠 있고 강착원반이 계속 돈다.
-최근에 작업한 언어가 빛의 색을 정하고, 최근 7일 contribution이 많을수록 강착원반(블랙홀)이 커진다.
+최근에 쓴 언어들이 강착원반의 색이 되고, 최근 7일 contribution만큼 블랙홀이 커진다.<br>
+깃허브 프로필 · Windows 움직이는 배경화면 · Android 배경화면/위젯을 한 저장소에서.
+
+[English](README.en.md) · [내 블랙홀 만들기](#내-블랙홀-만들기-3단계) · [자세한 설명](#1-개요)
+
+<img src="https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/blackhole.gif" width="100%" alt="yoonheon051의 블랙홀">
+
+<sub>↑ 만든 사람(yoonheon051)의 실제 블랙홀. 6시간마다 다시 그려진다.</sub>
+
+</div>
+
+## 특징
+
+- **언어 색이 섞인다**: 최근 푸시한 저장소들의 언어를 비중대로 섞는다. 평균 내서 탁해지는 대신, 언어마다 원반 둘레를 나눠 맡고 같이 돌면서 경계에서 섞인다.
+- **쉬면 다시 작아진다**: 크기는 누적이 아니라 **최근 7일** contribution 기준이다. 바쁜 주에는 커지고, 쉬면 줄어든다.
+- **끊김 없이 도는 GIF**: 강착원반이 도는 모습이 이음매 없이 반복된다.
+- **어디서나 같은 블랙홀**: 프로필 GIF, Windows 움직이는 배경화면(아이콘 뒤), Android 배경화면·잠금화면·위젯이 같은 기준으로 그려진다.
+- **설치 없이 Fork만으로**: GitHub Actions가 알아서 그리고 갱신한다. 서버도, 토큰도 필요 없다.
+
+### 언어 조합에 따라
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/gallery/python_kotlin.gif" width="400"><br>Python 60% · Kotlin 40%</td>
+    <td align="center"><img src="docs/gallery/ts_rust_shell.gif" width="400"><br>TypeScript 50% · Rust 25% · Shell 25%</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/gallery/go_dart.gif" width="400"><br>Go 50% · Dart 50%</td>
+    <td align="center"><img src="docs/gallery/java.gif" width="400"><br>Java</td>
+  </tr>
+</table>
+
+### 최근 7일 contribution에 따라
+
+<img src="docs/gallery/sizes.png" width="100%" alt="contribution 수에 따른 크기">
+
+## 내 블랙홀 만들기 (3단계)
+
+1. 이 저장소를 **Fork**한다. (오른쪽 위 Fork 버튼. 저장소 이름은 그대로 두는 것을 추천)
+2. Fork한 저장소의 **Actions** 탭에서 워크플로를 켜고(`I understand my workflows...`), `profile blackhole` → **Run workflow**를 한 번 누른다. 1분 정도 뒤 `output` 브랜치에 내 블랙홀이 생긴다. 이후로는 6시간마다 알아서 갱신된다.
+3. 내 프로필 저장소(`<아이디>/<아이디>`)의 `README.md`에 붙인다. `<아이디>`만 바꾸면 된다.
+   ```markdown
+   <img src="https://raw.githubusercontent.com/<아이디>/github_blackhole/output/blackhole.gif" width="100%" alt="github blackhole">
+   ```
+
+끝. 비공개 저장소·비공개 contribution까지 반영하고 싶으면 [4장](#4-깃허브-프로필에-달기-깃꾸)의 토큰 설정을, 폰 배경화면은 [5장](#5-폰-배경화면위젯-android), PC 배경화면은 [7장](#7-설치와-실행)을 보면 된다.
 
 ---
 
@@ -12,12 +57,12 @@
 
 | 항목 | 내용 |
 | --- | --- |
-| 형태 | Windows 배경화면 (바탕화면 아이콘 뒤에 그림) |
+| 형태 | 깃허브 프로필 GIF, Windows 움직이는 배경화면(바탕화면 아이콘 뒤), Android 배경화면·위젯 이미지 |
 | 모양 | 인터스텔라의 가르강튀아를 참고한 블랙홀. 비스듬히 지나는 원반 선 + 검은 원을 감싸는 빛 고리 |
 | 색 트리거 | 깃허브에서 최근 푸시한 저장소들의 주 언어 (여러 언어면 비중대로 섞음) |
 | 크기 트리거 | 최근 7일 동안의 깃허브 contribution 수 |
 | 실행 환경 | 배경화면: Windows 11, Python 3.13, numpy / 프로필 GIF: GitHub Actions |
-| 종료 | `Ctrl + Alt + Q` (끄면 원래 배경화면으로 돌아감) |
+| 종료 (Windows) | `Ctrl + Alt + Q` (끄면 원래 배경화면으로 돌아감) |
 
 ## 2. 동작 방식
 
@@ -98,16 +143,15 @@
 
 ## 4. 깃허브 프로필에 달기 (깃꾸)
 
-![프로필 블랙홀](https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/blackhole.gif)
-
 GitHub Actions가 6시간마다 블랙홀 GIF(840×300, 약 1~1.5MB)를 새로 만들어 이 저장소의 `output` 브랜치에 올린다.
 색과 크기 기준은 배경화면과 같다. 강착원반이 도는 모습이 끊김 없이 반복된다.
+아이디는 저장소 주인으로 자동으로 정해지므로 Fork하면 그대로 내 블랙홀이 된다.
 
-1. 이 저장소 **Actions** 탭에서 `profile blackhole` 워크플로를 한 번 수동 실행(Run workflow)한다. 이후로는 자동으로 돈다.
-2. 프로필 저장소(`yoonheon051/yoonheon051`)의 `README.md`에 아래를 붙인다.
+1. 이 저장소 **Actions** 탭에서 `profile blackhole` 워크플로를 한 번 수동 실행(Run workflow)한다. 이후로는 자동으로 돈다. (Fork한 저장소는 Actions를 먼저 켜야 한다)
+2. 프로필 저장소(`<아이디>/<아이디>`)의 `README.md`에 아래를 붙인다.
    ```markdown
    <p align="center">
-     <img src="https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/blackhole.gif" width="100%" alt="github blackhole">
+     <img src="https://raw.githubusercontent.com/<아이디>/github_blackhole/output/blackhole.gif" width="100%" alt="github blackhole">
    </p>
    ```
 3. (선택) 비공개 저장소·비공개 contribution까지 반영하려면 PAT를 만들어 이 저장소 **Settings → Secrets and variables → Actions**에 `BLACKHOLE_TOKEN`으로 넣는다.
@@ -133,14 +177,14 @@ GIF 옆에 `status.json`(언어별 비중, 7일 contribution, 크기, 갱신 시
 
 ## 5. 폰 배경화면·위젯 (Android)
 
-워크플로가 GIF를 만들 때 폰용 이미지도 같이 만들어 `output` 브랜치의 `phone/` 폴더에 올린다. 주소가 항상 같아서 폰은 6시간마다 바뀌는 이미지를 받아 오기만 하면 된다.
+워크플로가 GIF를 만들 때 폰용 이미지도 같이 만들어 `output` 브랜치의 `phone/` 폴더에 올린다. 주소가 항상 같아서 폰은 6시간마다 바뀌는 이미지를 받아 오기만 하면 된다. 아래 주소의 `<아이디>`를 내 아이디로 바꿔서 쓴다.
 
 | 파일 | 크기 | 주소 |
 | --- | --- | --- |
-| 배경화면·잠금화면 | 1080×2400 | `https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/phone/wallpaper.png` |
-| 위젯 (정사각형) | 800×800 | `https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/phone/widget.png` |
-| 위젯 (가로) | 1200×560 | `https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/phone/widget_wide.png` |
-| 현재 값 (JSON) | - | `https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/status.json` |
+| 배경화면·잠금화면 | 1080×2400 | `https://raw.githubusercontent.com/<아이디>/github_blackhole/output/phone/wallpaper.png` |
+| 위젯 (정사각형) | 800×800 | `https://raw.githubusercontent.com/<아이디>/github_blackhole/output/phone/widget.png` |
+| 위젯 (가로) | 1200×560 | `https://raw.githubusercontent.com/<아이디>/github_blackhole/output/phone/widget_wide.png` |
+| 현재 값 (JSON) | - | `https://raw.githubusercontent.com/<아이디>/github_blackhole/output/status.json` |
 
 - 배경화면은 잠금화면 시계를 피하려고 블랙홀을 화면 높이 60% 위치에 둔다.
 - 위젯 이미지에는 언어 비중과 7일 contribution 수가 적혀 있다.
@@ -175,13 +219,13 @@ Tasker를 쓴다면 `HTTP Request`(파일로 저장) → `Set Wallpaper` 순서�
 1. 홈 화면에 KWGT 위젯(4×2 등)을 놓고 눌러서 편집기를 연다.
 2. **이미지** 항목을 추가하고, 비트맵(Bitmap) 옆 계산기 버튼을 눌러 수식으로 위젯 주소를 넣는다.
    ```
-   https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/phone/widget_wide.png
+   https://raw.githubusercontent.com/<아이디>/github_blackhole/output/phone/widget_wide.png
    ```
    크기를 위젯에 맞추고 저장한다.
 3. 글씨를 직접 꾸미고 싶으면 글씨 없는 배경화면 이미지를 쓰고, **텍스트** 항목에 아래 수식으로 현재 값을 넣는다.
    ```
-   $wg("https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/status.json", json, ".languages_text")$
-   $wg("https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/status.json", json, ".contributions_7d")$ contributions / 7d
+   $wg("https://raw.githubusercontent.com/<아이디>/github_blackhole/output/status.json", json, ".languages_text")$
+   $wg("https://raw.githubusercontent.com/<아이디>/github_blackhole/output/status.json", json, ".contributions_7d")$ contributions / 7d
    ```
 
 KWGT는 웹 이미지·데이터를 자체 주기로 다시 받아 온다. 바로 갱신하려면 KWGT 설정에서 새로고침한다.
@@ -264,6 +308,8 @@ pythonw blackhole.py --lang Python:3,Kotlin:2 --contrib 40
 - 크기가 바뀔 때는 새 크기의 그림을 백그라운드 스레드에서 준비한 뒤 바꿔 끼운다.
 
 ## 10. 한계
+
+- 공개 저장소에서 60일 동안 활동이 없으면 깃허브가 예약 워크플로를 자동으로 끈다. 메일이 오면 Actions 탭에서 다시 켜면 된다.
 
 - 실제 중력렌즈 계산이 아니라 가르강튀아의 모양을 흉내 낸 그림이다.
 - 블랙홀은 주 모니터 중앙에만 그린다. 다른 모니터에는 별 배경만 나온다.
