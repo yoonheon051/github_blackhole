@@ -143,11 +143,10 @@ def _disk_textures():
                 n = np.fft.ifft2(np.fft.fft2(rng.standard_normal((TEX_R, TEX_P)))
                                  * np.exp(-(kr / sr) ** 2 - (kp / sp) ** 2)).real
                 return n / n.std()
-            streak = field(40.0, 9.0)        # 가는 줄무늬
-            fine = field(90.0, 16.0)         # 더 가는 줄무늬
+            streak = field(8.0, 4.0)         # 굵고 부드러운 빛의 길 (가는 결을 많이 넣으면 국수 가락처럼 보여서 뭉뚱그림)
             clump = field(4.0, 3.0)          # 큰 덩어리
-            tex = (np.clip(1.0 + 0.32 * streak + 0.14 * fine, 0.35, None)
-                   * np.clip(1.0 + 0.16 * clump, 0.5, None))
+            tex = (np.clip(1.0 + 0.22 * streak, 0.35, None)
+                   * np.clip(1.0 + 0.28 * clump, 0.5, None))
             tex = tex / tex.mean()
             F = np.fft.fft2(tex - 1.0)
             levels = []
