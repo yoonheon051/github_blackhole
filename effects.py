@@ -18,7 +18,7 @@ import math
 
 import numpy as np
 
-from render import HORIZON, ROLL_DEG, TILT
+from render import DISK_TILT as TILT, HORIZON, ROLL_DEG  # 효과는 원반 면 위를 움직임
 
 ISCO = HORIZON * 1.3          # 가장 안쪽 안정 궤도 반지름. 여기서부터 곤두박질침
 REDSHIFT_TINT = np.array([1.0, 0.25, 0.08], np.float32)   # 지평선 근처에서 붉어지는 색

@@ -17,6 +17,8 @@ DEFAULT_TINT = (1.0, 0.55, 0.2)   # 언어를 모를 때: 주황
 SPIN_SPEED = 0.9       # 회전 속도 (라디안/초, 클수록 빠름)
 PITCH_DEG = 4.5        # 앞으로 숙인 각도 (0 이면 정확히 옆모습. 클수록 원반 윗면이 보임)
 TILT = math.sin(math.radians(PITCH_DEG))   # 원반이 화면에서 납작해지는 비율
+DISK_PITCH_DEG = 10    # 강착원반을 내려다보는 각도. 앞쪽 원반이 검은 원 아래를 가리는 띠의 두께를 정함
+DISK_TILT = math.sin(math.radians(DISK_PITCH_DEG))
 ROLL_DEG = 12           # 블랙홀 전체 기울기 (양수: 원반 선이 오른쪽 위로 올라감)
 HORIZON = 0.24         # 사건의 지평선(검은 원) 반지름, 창 반지름 대비
 STAR_DENSITY = 1 / 700  # 픽셀당 별 개수
@@ -96,20 +98,35 @@ class BlackHoleRenderer:
         self.th = np.arctan2(y, x)
         self.front_y = y          # 0 보다 크면 원반 중 블랙홀 앞쪽 절반
 
-        # 기울어진 원반 좌표
-        yd = y / TILT
+        # 기울어진 원반 좌표 (빛 고리보다 조금 더 내려다본 각도라, 앞쪽 원반이 띠처럼 검은 원 아래를 가림)
+        yd = y / DISK_TILT
         self.rd = np.hypot(x, yd)
         self.thd = np.arctan2(yd, x)
 
         h = HORIZON
         r_in, r_out = h * 1.02, 1.0
         rd = self.rd
-        # 강착원반: 거의 옆에서 본 모습이라 블랙홀을 가로지르는 얇고 긴 빛줄기로 보임
-        ramp_in = np.clip((rd - r_in) / 0.18, 0, 1)   # 안쪽 끝을 넓게 흐려서 계단 무늬 방지
-        fall = np.clip((r_in / np.maximum(rd, 1e-3)) ** 1.0, 0, 1)
-        edge_out = np.clip((r_out * 1.15 - rd) / 0.7, 0, 1) ** 1.1
-        self.disk_base = (ramp_in * fall * edge_out).astype(np.float32)
-        self.doppler = (1.0 + 0.15 * -np.cos(self.thd)).astype(np.float32)   # 좌우 차이는 약하게
+        # 강착원반: 비스듬히 내려다본 납작한 원반. 앞쪽 절반은 블랙홀 앞을 가로지르는 띠가 됨
+        # (NASA 블랙홀 시각화처럼 안쪽 끝이 가장 밝고 바깥으로 갈수록 어두워짐)
+        ramp_in = np.clip((rd - r_in) / 0.06, 0, 1) ** 0.7   # 안쪽 끝은 또렷하게
+        fall = np.clip((r_in / np.maximum(rd, 1e-3)) ** 0.45, 0, 1)
+        edge_out = np.clip((r_out - rd) / 0.22, 0, 1) ** 0.8     # 바깥 끝이 타원 모양으로 드러나게
+        # 원반의 가는 결: 동심원을 따라가되 각도에 따라 휘고 세기가 들쭉날쭉해서 끊긴 고리처럼 보이지 않음
+        qd = rd / h
+        thd_ = self.thd
+        warp_d = 1.3 * np.sin(thd_ * 2 + 0.4) + 0.7 * np.sin(thd_ * 5 + 1.9) + 0.8 * np.sin(qd * 2.1)
+        # 납작하게 눌린 원반이라 세로로 결이 아주 촘촘해짐 → 한 픽셀보다 가는 결은 흐리게 지워서 계단 무늬를 막음
+        gy, gx = np.gradient(qd)
+        dq = np.hypot(gx, gy)                       # 한 픽셀 갈 때 qd 변화량
+        aa = lambda k: np.clip(1.0 - k * dq / 1.2, 0, 1)
+        fil_d = (0.5 * aa(23) * np.sin(qd * 23 + warp_d)
+                 + 0.3 * aa(53) * np.sin(qd * 53 + 1.5 * warp_d + np.sin(thd_ * 9))
+                 + 0.2 * aa(109) * np.sin(qd * 109 - warp_d))
+        patch_d = 0.5 + 0.5 * np.sin(thd_ * 3 + 0.6 + 0.9 * np.sin(qd * 1.7))
+        texture = 1.0 + 0.3 * fil_d * (0.5 + 0.5 * patch_d)
+        frame_edge = np.clip((1.0 - np.maximum(np.abs(px), np.abs(py)) * scale) / 0.08, 0, 1)  # 그림 가장자리에서 0
+        self.disk_base = (ramp_in * fall * edge_out * texture * frame_edge).astype(np.float32)
+        self.doppler = (1.0 + 0.22 * -np.cos(self.thd)).astype(np.float32)   # 다가오는 왼쪽이 더 밝음
         self.spiral = (0.6 * np.log(np.maximum(rd, 1e-3))).astype(np.float32)
         self.disk_speed = (np.clip(r_in / np.maximum(rd, 1e-3), 0.25, 1.0) ** 1.5).astype(np.float32)
 
@@ -134,12 +151,16 @@ class BlackHoleRenderer:
         photon = np.exp(-((rr - h * 1.03) / (h * 0.022)) ** 2) * 0.85   # 가는 안쪽 고리
         outside = np.clip((rr - h * 0.99) / 0.004, 0, 1)
         frame_edge = np.clip((1.0 - np.maximum(np.abs(px), np.abs(py)) * scale) / 0.08, 0, 1)  # 그림 가장자리에서 0
-        self.ring_base = ((1.0 * arc * filaments + photon) * outside * frame_edge).astype(np.float32)
+        # 앞쪽 원반 띠가 덮는 정도. 띠 뒤로 지나가는 빛 고리 아랫부분·검은 원은 가려짐
+        front = np.clip(y / 0.006 + 0.5, 0, 1)
+        self.band = np.clip(self.disk_base * front * 3.0, 0, 1).astype(np.float32)
+        behind = 1 - 0.95 * self.band
+        self.ring_base = ((1.0 * arc * filaments + photon) * outside * frame_edge * behind).astype(np.float32)
         self.ring_doppler = (1.0 + 0.12 * -np.cos(self.th)).astype(np.float32)
 
         # ---- 움직이지 않는 빛 (미리 계산해 두고 매 프레임 더하기만 함) ----
         # 고리 주변 블룸
-        bloom = 0.20 * np.exp(-np.clip(rr - h * 1.5, 0, None) / (h * 0.8))
+        bloom = 0.20 * np.exp(-np.clip(rr - h * 1.5, 0, None) / (h * 0.8)) * behind
         # 원반 선을 따라 길게 번지는 빛 (화면 끝까지)
         line_bloom = (0.45 * np.exp(-(np.abs(y) / 0.055) ** 1.3) + 0.14 * np.exp(-np.abs(y) / 0.18)) \
             * np.clip(1 - np.abs(x) / 1.4, 0, 1) ** 1.2
@@ -149,13 +170,13 @@ class BlackHoleRenderer:
             dx = x - sx * h * 1.45
             flare = flare + (1.5 * np.exp(-(dx / (h * 0.40)) ** 2 - (y / (h * 0.13)) ** 2)
                              + 0.45 * np.exp(-(dx ** 2 + (y * 1.4) ** 2) / (h * 0.75) ** 2))
-        # 검은 원 안쪽: 원반 선 바로 옆만 살짝 번지고 나머지는 완전히 검게
-        # (선 위아래로 넓게 번지면 블랙홀 뒤쪽 원반이 비쳐 보이는 것처럼 보여서 좁게 막음)
+        # 검은 원 안쪽: 앞쪽 원반 띠가 있는 곳만 빛나고, 띠 위쪽은 완전히 검게
+        # (넓게 번지면 블랙홀 뒤쪽 원반이 비쳐 보이는 것처럼 보여서 막음)
         inside = np.clip((h - rr) / (h * 0.05), 0, 1)
-        haze = inside * 0.7 * np.exp(-(y / (h * 0.07)) ** 2)
-        hug = 1 - inside * (1 - np.exp(-(y / (h * 0.14)) ** 2))   # 검은 원 안에서는 선 근처 빛만 남김
-        line_bloom = line_bloom * hug
-        flare = flare * hug
+        keep = 1 - inside * (1 - np.clip(self.band * 1.5, 0, 1))
+        haze = 0.0
+        line_bloom = line_bloom * keep
+        flare = flare * keep
         # 바깥쪽 희미한 소용돌이 가스
         lr = np.log(np.maximum(rr, 1e-3) / h)
         sw = (np.sin(th_ * 3 - lr * 7 + 1.3) * 0.6 + np.sin(th_ * 5 - lr * 11 + 0.4) * 0.4)
@@ -202,7 +223,7 @@ class BlackHoleRenderer:
         d, r = self.d_idx, self.r_idx
         self.d_pos = np.searchsorted(dyn_idx, d)     # 움직이는 픽셀 목록 안에서의 위치
         self.r_pos = np.searchsorted(dyn_idx, r)
-        self.d_amp = (1.8 * flat(disk_static) * flat(self.doppler))[d]
+        self.d_amp = (1.5 * flat(disk_static) * flat(self.doppler))[d]
         self.d_th, self.d_sp, self.d_speed = flat(self.thd)[d], flat(self.spiral)[d], flat(self.disk_speed)[d]
         self.r_amp = (flat(self.ring_base) * flat(self.ring_doppler))[r]
         self.r_th = flat(self.th)[r]
