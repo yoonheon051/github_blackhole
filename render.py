@@ -112,20 +112,15 @@ class BlackHoleRenderer:
         fall = np.clip((r_in / np.maximum(rd, 1e-3)) ** 0.45, 0, 1)
         edge_out = np.clip((r_out - rd) / 0.22, 0, 1) ** 0.8     # 바깥 끝이 타원 모양으로 드러나게
         # 원반의 가는 결: 동심원을 따라가되 각도에 따라 휘고 세기가 들쭉날쭉해서 끊긴 고리처럼 보이지 않음
+        # 원반의 가는 결은 원반과 함께 돌아야 해서 매 프레임 계산함 (_disk_flow). 여기서는 재료만 준비
         qd = rd / h
-        thd_ = self.thd
-        warp_d = 1.3 * np.sin(thd_ * 2 + 0.4) + 0.7 * np.sin(thd_ * 5 + 1.9) + 0.8 * np.sin(qd * 2.1)
+        self.qd = qd
         # 납작하게 눌린 원반이라 세로로 결이 아주 촘촘해짐 → 한 픽셀보다 가는 결은 흐리게 지워서 계단 무늬를 막음
         gy, gx = np.gradient(qd)
         dq = np.hypot(gx, gy)                       # 한 픽셀 갈 때 qd 변화량
-        aa = lambda k: np.clip(1.0 - k * dq / 1.2, 0, 1)
-        fil_d = (0.5 * aa(23) * np.sin(qd * 23 + warp_d)
-                 + 0.3 * aa(53) * np.sin(qd * 53 + 1.5 * warp_d + np.sin(thd_ * 9))
-                 + 0.2 * aa(109) * np.sin(qd * 109 - warp_d))
-        patch_d = 0.5 + 0.5 * np.sin(thd_ * 3 + 0.6 + 0.9 * np.sin(qd * 1.7))
-        texture = 1.0 + 0.3 * fil_d * (0.5 + 0.5 * patch_d)
+        self.fil_w = [a * np.clip(1.0 - k * dq / 1.2, 0, 1) for k, a in ((23, 0.5), (53, 0.3), (109, 0.2))]
         frame_edge = np.clip((1.0 - np.maximum(np.abs(px), np.abs(py)) * scale) / 0.08, 0, 1)  # 그림 가장자리에서 0
-        self.disk_base = (ramp_in * fall * edge_out * texture * frame_edge).astype(np.float32)
+        self.disk_base = (ramp_in * fall * edge_out * frame_edge).astype(np.float32)
         self.doppler = (1.0 + 0.22 * -np.cos(self.thd)).astype(np.float32)   # 다가오는 왼쪽이 더 밝음
         self.spiral = (0.6 * np.log(np.maximum(rd, 1e-3))).astype(np.float32)
         self.disk_speed = (np.clip(r_in / np.maximum(rd, 1e-3), 0.25, 1.0) ** 1.5).astype(np.float32)
@@ -162,14 +157,14 @@ class BlackHoleRenderer:
         # 고리 주변 블룸
         bloom = 0.20 * np.exp(-np.clip(rr - h * 1.5, 0, None) / (h * 0.8)) * behind
         # 원반 선을 따라 길게 번지는 빛 (화면 끝까지)
-        line_bloom = (0.45 * np.exp(-(np.abs(y) / 0.055) ** 1.3) + 0.14 * np.exp(-np.abs(y) / 0.18)) \
+        line_bloom = (0.28 * np.exp(-(np.abs(y) / 0.055) ** 1.3) + 0.10 * np.exp(-np.abs(y) / 0.18)) \
             * np.clip(1 - np.abs(x) / 1.4, 0, 1) ** 1.2
         # 원반 선이 고리와 만나는 좌우 두 지점의 강한 빛
         flare = 0.0
         for sx in (-1, 1):
             dx = x - sx * h * 1.45
-            flare = flare + (1.5 * np.exp(-(dx / (h * 0.40)) ** 2 - (y / (h * 0.13)) ** 2)
-                             + 0.45 * np.exp(-(dx ** 2 + (y * 1.4) ** 2) / (h * 0.75) ** 2))
+            flare = flare + (0.45 * np.exp(-(dx / (h * 0.40)) ** 2 - (y / (h * 0.13)) ** 2)
+                             + 0.2 * np.exp(-(dx ** 2 + (y * 1.4) ** 2) / (h * 0.75) ** 2))
         # 검은 원 안쪽: 앞쪽 원반 띠가 있는 곳만 빛나고, 띠 위쪽은 완전히 검게
         # (넓게 번지면 블랙홀 뒤쪽 원반이 비쳐 보이는 것처럼 보여서 막음)
         inside = np.clip((h - rr) / (h * 0.05), 0, 1)
@@ -184,9 +179,11 @@ class BlackHoleRenderer:
                  * (0.6 + 0.4 * np.sin(q * 9 + th_ * 2)))
         # 원반 선 근처에서는 고리 사이의 어두운 틈·그림자 주변 어둠을 빛으로 채워 선과 고리를 하나로 이음
         near_line = np.exp(-(y / (h * 0.30)) ** 2)
-        gap_fill = 0.75 * near_line * np.exp(-np.clip(rr - h * 1.25, 0, None) / (h * 0.25)) * outside
+        gap_fill = 0.4 * near_line * np.exp(-np.clip(rr - h * 1.25, 0, None) / (h * 0.25)) * outside
+        # 원반이 있는 곳은 움직이는 원반이 빛을 내므로 고정된 번짐을 줄임 (안 그러면 하얗게 포화돼서 멈춰 보임)
+        on_disk = 1 - 0.65 * np.clip(self.disk_base * 1.5, 0, 1)
         self.glow_base = ((bloom * outside + line_bloom + flare + haze + swirl * outside + gap_fill) * frame_edge
-                          ).astype(np.float32)
+                          * on_disk).astype(np.float32)
 
         # 사건의 지평선(검은 그림자) + 주변 은은한 어둠
         core = np.clip((h * 1.0 - rr) / (h * 0.03) + 0.5, 0, 1)
@@ -205,6 +202,18 @@ class BlackHoleRenderer:
              + 0.30 * np.sin(5 * phi + p[1] + spiral)
              + 0.25 * np.sin(9 * phi + p[2] - spiral))
         return 0.88 + 0.12 * s
+    def _disk_flow(self, tw):
+        """원반 밝기 무늬: 가는 결과 덩어리가 원반과 함께 돎. 안쪽일수록 빨리 돌아서(차등 회전) 결이 늘어나며 흐름
+        (NASA 블랙홀 시각화처럼 원반 전체가 흘러가 보이게)"""
+        phi = self.d_th - tw * self.d_speed                    # 원반과 같이 도는 각도
+        warp = 1.3 * np.sin(phi * 2 + 0.4) + 0.7 * np.sin(phi * 5 + 1.9) + self.d_wq
+        q1, q2, q3 = self.d_q
+        w1, w2, w3 = self.d_fw
+        fil = w1 * np.sin(q1 + warp) + w2 * np.sin(q2 + 1.5 * warp) + w3 * np.sin(q3 - warp)
+        clump = 0.5 + 0.5 * np.sin(phi * 3 + self.d_cq) * np.sin(phi * 2 - 0.7 + 0.5 * self.d_cq)
+        tex = 1.0 + 0.3 * fil * (0.5 + 0.5 * clump)
+        return self._streaks(self.d_th, self.d_sp, tw, self.d_speed) * tex * (0.7 + 0.3 * clump)
+
     def _prepare_sparse(self):
         """빛이 있는 픽셀만 골라 두기 (빈 곳은 계산하지 않아 CPU 절약)"""
         eps = 0.002
@@ -223,8 +232,13 @@ class BlackHoleRenderer:
         d, r = self.d_idx, self.r_idx
         self.d_pos = np.searchsorted(dyn_idx, d)     # 움직이는 픽셀 목록 안에서의 위치
         self.r_pos = np.searchsorted(dyn_idx, r)
-        self.d_amp = (1.5 * flat(disk_static) * flat(self.doppler))[d]
+        self.d_amp = (2.2 * flat(disk_static) * flat(self.doppler))[d]
         self.d_th, self.d_sp, self.d_speed = flat(self.thd)[d], flat(self.spiral)[d], flat(self.disk_speed)[d]
+        q = flat(self.qd)[d]
+        self.d_q = [(q * k).astype(np.float32) for k in (23, 53, 109)]          # 결 위상 (반지름 방향)
+        self.d_fw = [flat(w)[d].astype(np.float32) for w in self.fil_w]          # 결 세기 (계단 방지 반영)
+        self.d_wq = (0.8 * np.sin(q * 2.1)).astype(np.float32)                  # 결이 반지름 따라 휘는 정도
+        self.d_cq = (0.6 + 0.9 * np.sin(q * 1.7)).astype(np.float32)            # 덩어리 무늬 위상
         self.r_amp = (flat(self.ring_base) * flat(self.ring_doppler))[r]
         self.r_th = flat(self.th)[r]
         self.shadow_act = flat(self.shadow)[self.act]
@@ -277,7 +291,7 @@ class BlackHoleRenderer:
         n = self.n_dyn
         disk = np.zeros(n, np.float32)
         ring = self.glow_act[:n].copy()
-        disk[self.d_pos] = self.d_amp * self._streaks(self.d_th, self.d_sp, t * w, self.d_speed)
+        disk[self.d_pos] = self.d_amp * self._disk_flow(t * w)
         ring_mov = self.r_amp * (0.75 + 0.25 * self._streaks(self.r_th, 0.0, t * w * 1.6, 1.0))
         ring[self.r_pos] += ring_mov
         p = as_palette(tint)
