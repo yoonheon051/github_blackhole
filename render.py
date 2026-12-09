@@ -263,8 +263,9 @@ class BlackHoleRenderer:
         return tuple(np.concatenate([p, q]) for p, q in zip(dyn, st))
 
 
-def make_space_background(w, h, cx, cy, hole_r):
-    """별이 박힌 우주 배경 (BGR, 0~1 float)"""
+def make_space_background(w, h, cx, cy, hole_r, more_holes=()):
+    """별이 박힌 우주 배경 (BGR, 0~1 float)
+    more_holes: 다른 모니터의 블랙홀 (cx, cy, hole_r) 목록. 그 주변에도 은은한 빛을 깜"""
     rng = np.random.default_rng(42)
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     d = np.hypot(xx - cx, yy - cy) / max(w, h)
@@ -276,6 +277,12 @@ def make_space_background(w, h, cx, cy, hole_r):
     bg[..., 2] = 0.022 - 0.01 * d   # R
     # 블랙홀 주변 은은한 빛: 모양만 여기서 만들고, 색은 언어 색을 곱해서 나중에 칠함
     glow = (np.exp(-(d * max(w, h) / (hole_r * 3.2)) ** 2) * 0.11).astype(np.float32)
+    for mx, my, mr in more_holes:
+        dm = np.hypot(xx - mx, yy - my)
+        np.maximum(glow, (np.exp(-(dm / (mr * 3.2)) ** 2) * 0.11).astype(np.float32), out=glow)
+    for mx, my, mr in more_holes:
+        dm = np.hypot(xx - mx, yy - my)
+        np.maximum(glow, (np.exp(-(dm / (mr * 3.2)) ** 2) * 0.11).astype(np.float32), out=glow)
 
     # 희미한 성운 얼룩 (저해상도 노이즈를 키워서 사용)
     s = 24

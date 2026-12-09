@@ -304,20 +304,54 @@ def find_wallpaper_host():
     return found[0] if found else None
 
 
-def foreground_covers_screen(sw, sh):
-    """지금 앞에 있는 창이 화면을 가리고 있는지 (최대화/전체화면)"""
+class MONITORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                ("dwFlags", wintypes.DWORD)]
+
+
+MONITORENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC,
+                                     ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+user32.EnumDisplayMonitors.argtypes = [wintypes.HDC, ctypes.POINTER(wintypes.RECT), MONITORENUMPROC, wintypes.LPARAM]
+user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(MONITORINFO)]
+
+
+def list_monitors():
+    """연결된 모니터들의 화면 좌표 (left, top, right, bottom). 주 모니터가 맨 앞"""
+    mons = []
+
+    def cb(hmon, hdc, rect, lp):
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        user32.GetMonitorInfoW(hmon, ctypes.byref(mi))
+        r = mi.rcMonitor
+        mons.append(((r.left, r.top, r.right, r.bottom), bool(mi.dwFlags & 1)))
+        return True
+
+    user32.EnumDisplayMonitors(None, None, MONITORENUMPROC(cb), 0)
+    mons.sort(key=lambda m: not m[1])
+    return [m[0] for m in mons]
+
+
+def covered_monitors(monitors):
+    """앞에 있는 창이 가리고 있는 모니터 번호들 (최대화/전체화면)"""
     fg = user32.GetForegroundWindow()
     if not fg:
-        return False
+        return set()
     buf = ctypes.create_unicode_buffer(64)
     user32.GetClassNameW(fg, buf, 64)
     if buf.value in ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
-        return False
-    if user32.IsZoomed(fg):
-        return True
+        return set()
     rc = wintypes.RECT()
     user32.GetWindowRect(fg, ctypes.byref(rc))
-    return rc.left <= 0 and rc.top <= 0 and rc.right >= sw and rc.bottom >= sh
+    zoomed = user32.IsZoomed(fg)
+    cx, cy = (rc.left + rc.right) // 2, (rc.top + rc.bottom) // 2
+    out = set()
+    for i, (l, t, r, b) in enumerate(monitors):
+        if zoomed and l <= cx < r and t <= cy < b:
+            out.add(i)
+        elif rc.left <= l and rc.top <= t and rc.right >= r and rc.bottom >= b:
+            out.add(i)
+    return out
 
 
 def refresh_wallpaper():
@@ -325,6 +359,76 @@ def refresh_wallpaper():
     buf = ctypes.create_unicode_buffer(520)
     user32.SystemParametersInfoW(SPI_GETDESKWALLPAPER, 520, buf, 0)
     user32.SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, buf, 0)
+
+
+class MonitorHole:
+    """모니터 하나의 블랙홀: 그 모니터 중앙에 모니터 높이에 맞는 크기로 그림"""
+
+    def __init__(self, rect, origin, triggers, canvas, W, H):
+        l, t, r, b = rect
+        vx, vy = origin
+        self.rect = rect
+        self.cx, self.cy = l - vx + (r - l) // 2, t - vy + (b - t) // 2   # 그림판(WorkerW) 좌표
+        self.size = int((b - t) * SIZE_RATIO) // 2 * 2
+        size = self.size
+        x0, y0 = self.cx - size // 2, self.cy - size // 2
+        self.ys = slice(max(y0, 0), min(y0 + size, H))
+        self.xs = slice(max(x0, 0), min(x0 + size, W))
+        self.ry = slice(self.ys.start - y0, self.ys.stop - y0)
+        self.rx = slice(self.xs.start - x0, self.xs.stop - x0)
+        self.canvas = canvas
+        self.hole = HoleController(size, triggers)
+        self.region = np.zeros((size * size, 3), np.uint8)      # 블랙홀 영역 (배경 + 블랙홀)
+        self.region_view = self.region.reshape(size, size, 3)[self.ry, self.rx]
+        self.region_bg = np.zeros((size, size, 3), np.float32)
+        self.region_bg_u8 = None
+        self.act = self.hole.renderer.act
+        self.act_bg = None
+        self.version = self.hole.version
+        self.last = time.perf_counter()
+
+    @property
+    def hole_r(self):
+        return self.size / 2 * HORIZON
+
+    def update(self, now):
+        """색·크기를 목표 쪽으로 움직이고, 크기가 바뀌었으면 칠할 픽셀 목록도 새 크기로 바꿈"""
+        self.hole.update(now - self.last)
+        self.last = now
+        if self.hole.version != self.version:
+            self.version = self.hole.version
+            self.act = self.hole.renderer.act
+            if self.region_bg_u8 is not None:   # 블랙홀 영역을 배경으로 다시 칠하고 시작
+                self.region[:] = self.region_bg_u8
+                self.act_bg = self.region_bg.reshape(-1, 3)[self.act]
+                self.paint_static()
+
+    def set_background(self, bg):
+        """배경(색이 바뀌면 새로 칠한 것)에서 블랙홀 영역 배경을 가져옴"""
+        self.region_bg[self.ry, self.rx] = bg[self.ys, self.xs]
+        self.region_bg_u8 = (self.region_bg.reshape(-1, 3) * 255).astype(np.uint8)
+        self.region[:] = self.region_bg_u8
+        self.act_bg = self.region_bg.reshape(-1, 3)[self.act]
+        self.paint_static()
+
+    def paint_static(self):
+        """번지는 빛만 있는 고정 픽셀을 칠함 (색·크기·배경이 바뀔 때만)"""
+        n = self.hole.renderer.n_dyn
+        B, G, R, a = self.hole.compute_static()
+        px = np.stack([B, G, R], axis=1) + (1 - a)[:, None] * self.act_bg[n:]
+        self.region[self.act[n:]] = (px * 255).astype(np.uint8)
+
+    def draw(self, now, t, hwnd, mem_dc):
+        self.update(now)
+        B, G, R, a = self.hole.compute(t, dyn_only=True)
+        n = self.hole.renderer.n_dyn
+        px = np.stack([B, G, R], axis=1) + (1 - a)[:, None] * self.act_bg[:n]
+        self.region[self.act[:n]] = (px * 255).astype(np.uint8)
+        self.canvas[self.ys, self.xs, :3] = self.region_view
+        hdc = user32.GetDC(hwnd)
+        gdi32.BitBlt(hdc, self.xs.start, self.ys.start, self.xs.stop - self.xs.start, self.ys.stop - self.ys.start,
+                     mem_dc, self.xs.start, self.ys.start, SRCCOPY)
+        user32.ReleaseDC(hwnd, hdc)
 
 
 def main_wallpaper():
@@ -343,15 +447,11 @@ def main_wallpaper():
     rc = wintypes.RECT()
     user32.GetClientRect(host, ctypes.byref(rc))
     W, H = rc.right - rc.left, rc.bottom - rc.top
-    # 주 모니터 중앙 (WorkerW 는 모든 모니터를 덮으므로 가상 화면 원점 기준으로 변환)
-    vx, vy = user32.GetSystemMetrics(76), user32.GetSystemMetrics(77)
-    sw, sh = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
-    cx, cy = -vx + sw // 2, -vy + sh // 2
+    # WorkerW 는 모든 모니터를 덮으므로, 화면 좌표를 가상 화면 원점 기준으로 바꿔서 씀
+    origin = (user32.GetSystemMetrics(76), user32.GetSystemMetrics(77))
+    monitors = list_monitors()
 
-    size = int(sh * SIZE_RATIO) // 2 * 2
-    x0, y0 = cx - size // 2, cy - size // 2
-
-    # 화면 전체 크기 그림판 (DIB) 하나에 배경 + 블랙홀을 그려 두고, 창에 복사
+    # 화면 전체 크기 그림판 (DIB) 하나에 배경 + 블랙홀들을 그려 두고, 창에 복사
     screen_dc = user32.GetDC(None)
     mem_dc = gdi32.CreateCompatibleDC(screen_dc)
     user32.ReleaseDC(None, screen_dc)
@@ -360,43 +460,29 @@ def main_wallpaper():
     hbmp = gdi32.CreateDIBSection(mem_dc, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
     gdi32.SelectObject(mem_dc, hbmp)
     canvas = np.ctypeslib.as_array((ctypes.c_ubyte * (W * H * 4)).from_address(bits.value)).reshape(H, W, 4)
-
-    bg_static, glow = make_space_background(W, H, cx, cy, size / 2 * HORIZON)
     canvas[..., 3] = 255
 
-    hole = HoleController(size, parse_overrides())
-    ys, xs = slice(max(y0, 0), min(y0 + size, H)), slice(max(x0, 0), min(x0 + size, W))
-    ry, rx = slice(ys.start - y0, ys.stop - y0), slice(xs.start - x0, xs.stop - x0)
-    region = np.zeros((size * size, 3), np.uint8)      # 블랙홀 영역 (배경 + 블랙홀)
-    region_view = region.reshape(size, size, 3)[ry, rx]
-    region_bg = np.zeros((size, size, 3), np.float32)
-    region_bg_u8 = act_bg = bg_weights = None
-    act = hole.renderer.act
+    triggers = parse_overrides()
+    holes = [MonitorHole(m, origin, triggers, canvas, W, H) for m in monitors]   # 모니터마다 블랙홀 하나
+    main = holes[0]
+    bg_static, glow = make_space_background(W, H, main.cx, main.cy, main.hole_r,
+                                            [(h.cx, h.cy, h.hole_r) for h in holes[1:]])
+    bg_weights = None
 
-    def paint_background(tint):
+    def paint_background():
         """우주 배경 + 언어 색 빛을 화면 전체에 다시 칠함 (색이 바뀔 때만, 무거움)"""
-        nonlocal region_bg_u8, act_bg, bg_weights
-        bg_weights = hole.weights.copy()
-        bgr = np.array(tint, np.float32)[::-1]
+        nonlocal bg_weights
+        bg_weights = main.hole.weights.copy()
+        bgr = np.array(main.hole.tint, np.float32)[::-1]
         bg = bg_static + glow[..., None] * bgr
         np.clip(bg, 0, 1, out=bg)
         canvas[..., :3] = (bg * 255).astype(np.uint8)
-        region_bg[ry, rx] = bg[ys, xs]
-        region_bg_u8 = (region_bg.reshape(-1, 3) * 255).astype(np.uint8)
-        region[:] = region_bg_u8
-        act_bg = region_bg.reshape(-1, 3)[act]
-        paint_static()
+        for h in holes:
+            h.set_background(bg)
+            h.canvas[h.ys, h.xs, :3] = h.region_view
 
-    def paint_static():
-        """번지는 빛만 있는 고정 픽셀을 칠함 (색·크기·배경이 바뀔 때만)"""
-        n = hole.renderer.n_dyn
-        B, G, R, a = hole.compute_static()
-        px = np.stack([B, G, R], axis=1) + (1 - a)[:, None] * act_bg[n:]
-        region[act[n:]] = (px * 255).astype(np.uint8)
-
-    paint_background(hole.tint)
-    version = hole.version
-    last = last_bg = time.perf_counter()
+    paint_background()
+    last_bg = time.perf_counter()
 
     @WNDPROC
     def wndproc(hwnd, msg, wp, lp):
@@ -428,7 +514,7 @@ def main_wallpaper():
     msg = wintypes.MSG()
     t0 = time.perf_counter()
     frame_dt = 1.0 / FPS
-    paused, last_check = False, 0.0
+    covered, last_check = set(), 0.0
     running = True
     while running:
         start = time.perf_counter()
@@ -442,35 +528,25 @@ def main_wallpaper():
 
         if start - last_check > 0.5:
             last_check = start
-            paused = foreground_covers_screen(sw, sh)
+            covered = covered_monitors(monitors)     # 창에 가려진 모니터는 그리기를 멈춤
 
-        if not paused:
-            hole.update(start - last)
-            last = start
-            if hole.version != version:   # 크기가 바뀌면 블랙홀 영역을 배경으로 다시 칠하고 시작
-                version = hole.version
-                region[:] = region_bg_u8
-                act = hole.renderer.act
-                act_bg = region_bg.reshape(-1, 3)[act]
-                paint_static()
+        visible = [h for i, h in enumerate(holes) if i not in covered]
+        if visible:
             # 언어 색이 바뀌는 중이면 배경 빛도 따라 바꿈 (0.4초에 한 번만)
-            if np.abs(hole.weights - bg_weights).max() > 0.01 and start - last_bg > 0.4:
+            if np.abs(main.hole.weights - bg_weights).max() > 0.01 and start - last_bg > 0.4:
                 last_bg = start
-                paint_background(hole.tint)
+                paint_background()
                 user32.InvalidateRect(hwnd, None, False)
-            B, G, R, a = hole.compute(start - t0, dyn_only=True)
-            n = hole.renderer.n_dyn
-            px = np.stack([B, G, R], axis=1) + (1 - a)[:, None] * act_bg[:n]
-            region[act[:n]] = (px * 255).astype(np.uint8)
-            canvas[ys, xs, :3] = region_view
-            hdc = user32.GetDC(hwnd)
-            gdi32.BitBlt(hdc, xs.start, ys.start, xs.stop - xs.start, ys.stop - ys.start,
-                         mem_dc, xs.start, ys.start, SRCCOPY)
-            user32.ReleaseDC(hwnd, hdc)
+            for h in holes:
+                if h in visible:
+                    h.draw(start, start - t0, hwnd, mem_dc)
+                else:
+                    h.update(start)   # 가려진 모니터도 색·크기는 같이 따라가게
             wait = frame_dt
         else:
             wait = 0.25
-            last = start
+            for h in holes:
+                h.last = start
 
         left = wait - (time.perf_counter() - start)
         if left > 0:
