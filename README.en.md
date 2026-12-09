@@ -68,7 +68,7 @@ That's it.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Size | 0.55 | 0.60 | 0.67 | 0.74 | 0.82 | 0.90 | 1.00 |
 
-**Rendering.** A pure-numpy renderer inspired by Gargantua from *Interstellar*. It is not a real ray-traced lensing simulation, just a stylized look-alike. Only moving pixels are recomputed per frame.
+**Rendering.** A pure-numpy renderer modeled on NASA's black hole visualization. Light paths around a Schwarzschild black hole are traced once at startup, so the far side of the disk bends up over the shadow and its underside shows as a ring below, just like the real thing. The disk's streaks are procedural, not a gas simulation. Only moving pixels are recomputed per frame.
 
 ## Outputs on the `output` branch
 

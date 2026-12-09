@@ -14,14 +14,17 @@ import numpy as np
 DEFAULT_TINT = (1.0, 0.55, 0.2)   # 언어를 모를 때: 주황
 
 # ---------------- 설정 ----------------
-SPIN_SPEED = 0.9       # 회전 속도 (라디안/초, 클수록 빠름)
-PITCH_DEG = 4.5        # 앞으로 숙인 각도 (0 이면 정확히 옆모습. 클수록 원반 윗면이 보임)
-TILT = math.sin(math.radians(PITCH_DEG))   # 원반이 화면에서 납작해지는 비율
-DISK_PITCH_DEG = 10    # 강착원반을 내려다보는 각도. 앞쪽 원반이 검은 원 아래를 가리는 띠의 두께를 정함
-DISK_TILT = math.sin(math.radians(DISK_PITCH_DEG))
-ROLL_DEG = 12           # 블랙홀 전체 기울기 (양수: 원반 선이 오른쪽 위로 올라감)
-BAND_WIDTH = 0.30       # 원반 빛의 길 평균 폭 (창 반지름 대비). 이 폭이 돌면서 굵었다 가늘었다 함
-HORIZON = 0.24         # 사건의 지평선(검은 원) 반지름, 창 반지름 대비
+SPIN_SPEED = 0.9       # 회전 속도 (원반 안쪽 끝이 도는 빠르기, 라디안/초)
+DISK_INCL_DEG = 7      # 원반 면을 올려다보는 각도. 클수록 앞쪽 원반 띠가 두껍고 위로 솟은 지붕이 낮아짐
+DISK_TILT = math.sin(math.radians(DISK_INCL_DEG))
+ROLL_DEG = 0           # 블랙홀 전체 기울기 (양수: 원반 선이 오른쪽 위로 올라감)
+DOPPLER = 0.12         # 다가오는 쪽(왼쪽)이 더 밝은 정도
+DISK_GAIN = 1.35       # 원반 밝기
+GLOW = 0.06            # 원반 둘레 은은한 번짐 세기
+FLOW_PERIOD = 9.0      # 원반 무늬 두 장을 번갈아 섞는 주기 (회전 각도 기준)
+HORIZON = 0.24         # 그림자(검은 원) 반지름, 창 반지름 대비
+B_CRIT = 1.5 * math.sqrt(3)   # 그림자 반지름 (슈바르츠실트 반지름 단위)
+R_IN = 2.3             # 원반 안쪽 끝 = 가장 안쪽 안정 궤도 (슈바르츠실트 반지름 단위)
 STAR_DENSITY = 1 / 700  # 픽셀당 별 개수
 MIX_SHARPNESS = 2.5    # 여러 색을 섞을 때 색 경계의 선명함 (클수록 또렷, 작을수록 뿌옇게 섞임)
 COOL_TINT = (1.0, 0.30, 0.10)   # 오래 쉬어서 다 식었을 때 원반 색 (어두운 붉은빛)
@@ -82,158 +85,222 @@ def palette_colors(tint, angle):
     return acc / np.maximum(norm, 1e-6)
 
 
+_TABLE = None
+
+
+def _photon_table():
+    """블랙홀 옆을 지나는 빛의 길 (한 번만 계산해 두고 같이 씀)
+    충돌 변수 b(빛이 블랙홀 중심에서 얼마나 비켜 가는지)마다, 빛이 돈 각도 ψ 에 따른 u = Rs/r 표.
+    슈바르츠실트 블랙홀의 빛 궤도 방정식 u'' = -u + 1.5 u² 를 RK4 로 풂.
+    빨려 들어간 빛은 u=2, 빠져나간 빛은 u=0 으로 표시"""
+    global _TABLE
+    if _TABLE is None:
+        bg = np.concatenate([np.linspace(0.01, 2.5, 250, endpoint=False),
+                             np.linspace(2.5, 2.8, 900, endpoint=False),
+                             np.linspace(2.8, 8.0, 700, endpoint=False),
+                             np.geomspace(8.0, 300.0, 500)]).astype(np.float64)
+        n_psi = 1700
+        dpsi = 3 * np.pi / (n_psi - 1)
+        u = np.zeros_like(bg)
+        v = 1.0 / bg
+        U = np.empty((n_psi, bg.size), np.float32)
+        U[0] = 0
+        dead = np.zeros(bg.size, bool)
+        gone = np.zeros(bg.size, bool)
+        f = lambda q: -q + 1.5 * q * q
+        for k in range(1, n_psi):
+            k1u, k1v = v, f(u)
+            k2u, k2v = v + 0.5 * dpsi * k1v, f(u + 0.5 * dpsi * k1u)
+            k3u, k3v = v + 0.5 * dpsi * k2v, f(u + 0.5 * dpsi * k2u)
+            k4u, k4v = v + dpsi * k3v, f(u + dpsi * k3u)
+            u = u + dpsi / 6 * (k1u + 2 * k2u + 2 * k3u + k4u)
+            v = v + dpsi / 6 * (k1v + 2 * k2v + 2 * k3v + k4v)
+            dead |= u > 1.0
+            gone |= (u < 0) & ~dead
+            u = np.where(dead, 2.0, np.where(gone, 0.0, u))
+            v = np.where(dead | gone, 0.0, v)
+            U[k] = u
+        _TABLE = (bg, dpsi, U)
+    return _TABLE
+
+
+_TEX = None
+TEX_R, TEX_P, TEX_LEVELS = 256, 1024, 5
+
+
+def _disk_textures():
+    """원반 무늬 표 (log r × 각도). 반지름 방향으론 가늘고 원 둘레 방향으론 길게 늘어난 결 (NASA 영상의 가스 줄무늬)
+    멀리서 납작하게 보이는 곳에서 계단이 생기지 않게 흐리게 한 단계들도 같이 만듦"""
+    global _TEX
+    if _TEX is None:
+        kr = np.fft.fftfreq(TEX_R)[:, None] * TEX_R      # 반지름 방향 줄 수
+        kp = np.fft.fftfreq(TEX_P)[None, :] * TEX_P      # 둘레 방향 줄 수
+        out = []
+        for seed in (11, 23):
+            rng = np.random.default_rng(seed)
+
+            def field(sr, sp):
+                n = np.fft.ifft2(np.fft.fft2(rng.standard_normal((TEX_R, TEX_P)))
+                                 * np.exp(-(kr / sr) ** 2 - (kp / sp) ** 2)).real
+                return n / n.std()
+            streak = field(40.0, 9.0)        # 가는 줄무늬
+            fine = field(90.0, 16.0)         # 더 가는 줄무늬
+            clump = field(4.0, 3.0)          # 큰 덩어리
+            tex = (np.clip(1.0 + 0.32 * streak + 0.14 * fine, 0.35, None)
+                   * np.clip(1.0 + 0.16 * clump, 0.5, None))
+            tex = tex / tex.mean()
+            F = np.fft.fft2(tex - 1.0)
+            levels = []
+            for L in range(TEX_LEVELS):
+                s = 0.0 if L == 0 else 0.7 * 2 ** (L - 1)
+                g = np.exp(-0.5 * ((2 * np.pi * s) ** 2) * ((kr / TEX_R) ** 2 + (kp / TEX_P) ** 2))
+                levels.append(np.fft.ifft2(F * g).real)
+            out.append(np.stack(levels).astype(np.float32).reshape(-1))
+        _TEX = out
+    return _TEX
+
+
+def _smooth01(x):
+    x = np.clip(x, 0, 1)
+    return x * x * (3 - 2 * x)
+
+
 class BlackHoleRenderer:
     def __init__(self, size, scale=1.0):
-        """size: 그림 크기(px), scale: 블랙홀 크기 비율 (1.0 이면 그림을 꽉 채움)"""
+        """size: 그림 크기(px), scale: 블랙홀 크기 비율 (1.0 이면 그림을 꽉 채움)
+
+        NASA 블랙홀 시각화처럼, 화면의 각 픽셀에서 빛을 거꾸로 쏘아 블랙홀 옆을 휘어 가는 길을 따라가고
+        그 빛이 강착원반의 어디에 닿는지 계산함 (처음 한 번만). 그래서
+        - 원반 뒤쪽이 중력렌즈로 휘어 검은 원 위로 솟은 둥근 지붕
+        - 검은 원 앞을 가로지르는 앞쪽 원반
+        - 원반 아랫면이 휘어 검은 원 아래에 생기는 고리
+        가 저절로 생김"""
         self.size = size
         self.scale = scale
         c = (size - 1) / 2
         yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
-        px = (xx - c) / c / scale  # 화면 기준 좌표 (scale 이 작을수록 블랙홀이 작게 그려짐)
+        px = (xx - c) / c / scale
         py = (yy - c) / c / scale
-        # 블랙홀 전체를 ROLL_DEG 만큼 기울임 (원반 선이 왼쪽 아래 → 오른쪽 위로 비스듬히)
         cr, sr = math.cos(math.radians(ROLL_DEG)), math.sin(math.radians(ROLL_DEG))
         x = px * cr - py * sr
-        y = px * sr + py * cr
-        self.r = np.hypot(x, y)
-        self.th = np.arctan2(y, x)
-        self.front_y = y          # 0 보다 크면 원반 중 블랙홀 앞쪽 절반
+        y_up = -(px * sr + py * cr)                 # 위쪽이 +
+        rs = HORIZON / B_CRIT                       # 슈바르츠실트 반지름 (창 반지름 대비)
+        b = np.hypot(x, y_up) / rs
+        alpha = np.arctan2(y_up, x)
+        self.th = np.arctan2(-y_up, x).astype(np.float32)    # 화면 기준 각도 (고정 빛 색에 씀)
+        px_b = 1.0 / (c * scale * rs)               # 한 픽셀이 b 로 얼마인지
+        r_out = 1.0 / rs
 
-        # 기울어진 원반 좌표 (빛 고리보다 조금 더 내려다본 각도라, 앞쪽 원반이 띠처럼 검은 원 아래를 가림)
-        yd = y / DISK_TILT
-        self.rd = np.hypot(x, yd)
-        self.thd = np.arctan2(yd, x)
+        bgrid, dpsi, U = _photon_table()
+        n_psi, n_b = U.shape
+        fb = np.interp(b, bgrid, np.arange(n_b, dtype=np.float64)).astype(np.float32)
+        j0 = np.clip(fb.astype(np.int32), 0, n_b - 2)
+        cb = fb - j0
+        inc = math.radians(DISK_INCL_DEG)
+        si, ci = math.sin(inc), math.cos(inc)
+        psi1 = np.arctan2(np.sin(alpha) * ci, si) + np.pi / 2     # 빛이 원반 면을 처음 지나는 각도 (0~π)
 
-        h = HORIZON
-        r_in, r_out = h * 1.02, 1.0
-        rd = self.rd
-        # 강착원반: 비스듬히 내려다본 납작한 원반. 앞쪽 절반은 블랙홀 앞을 가로지르는 띠가 됨
-        # (NASA 블랙홀 시각화처럼 안쪽 끝이 가장 밝고 바깥으로 갈수록 어두워짐)
-        ramp_in = np.clip((rd - r_in) / 0.06, 0, 1) ** 0.7   # 안쪽 끝은 또렷하게
-        fall = np.clip((r_in / np.maximum(rd, 1e-3)) ** 0.45, 0, 1)
-        edge_out = np.clip((r_out - rd) / 0.22, 0, 1) ** 0.8     # 바깥 끝이 타원 모양으로 드러나게
-        # 원반은 결 없는 빛의 길 하나. 그 바깥 끝이 돌면서 뚱뚱해졌다 홀쭉해짐 (_disk_flow 에서 매 프레임)
-        self.r_in = r_in
-        frame_edge = np.clip((1.0 - np.maximum(np.abs(px), np.abs(py)) * scale) / 0.08, 0, 1)  # 그림 가장자리에서 0
-        self.disk_base = (ramp_in * fall * edge_out * frame_edge).astype(np.float32)
-        self.doppler = (1.0 + 0.22 * -np.cos(self.thd)).astype(np.float32)   # 다가오는 왼쪽이 더 밝음
-        self.spiral = (0.6 * np.log(np.maximum(rd, 1e-3))).astype(np.float32)
-        self.disk_speed = (np.clip(r_in / np.maximum(rd, 1e-3), 0.25, 1.0) ** 1.5).astype(np.float32)
+        u_in, u_out = 1.0 / R_IN, 1.0 / r_out
+        frame_edge = np.clip((1.0 - np.maximum(np.abs(px), np.abs(py)) * scale) / 0.08, 0, 1)
+        orders = []
+        for k in range(3):                         # 1번째: 바로 보이는 원반, 2·3번째: 블랙홀을 돌아온 빛
+            psi = psi1 + k * np.pi
+            fk = psi / dpsi
+            k0 = np.clip(fk.astype(np.int32), 0, n_psi - 2)
+            a = fk - k0
+            u = (U[k0, j0] * (1 - a) * (1 - cb) + U[k0 + 1, j0] * a * (1 - cb)
+                 + U[k0, j0 + 1] * (1 - a) * cb + U[k0 + 1, j0 + 1] * a * cb)
+            gy, gx = np.gradient(u)
+            g = np.hypot(gx, gy) + 1e-5
+            cov = _smooth01((u_in - u) / g + 0.5) * _smooth01((u - u_out) / g + 0.5) * frame_edge
+            r = 1.0 / np.maximum(u, 1e-4)
+            dx = np.sin(psi) * np.cos(alpha)
+            dv = np.sin(psi) * np.sin(alpha) * si - np.cos(psi) * ci
+            phi = np.arctan2(dv, dx)                # 원반 위 각도 (−90°: 앞쪽, +90°: 뒤쪽)
+            orders.append((cov, r, phi))
+        # 원반은 불투명: 앞에서 먼저 닿은 빛이 뒤의 것을 가림
+        vis = np.ones_like(b)
+        weights = []
+        for cov, _, _ in orders:
+            weights.append(cov * vis)
+            vis = vis * (1 - cov)
+        wsum = sum(weights)
+        dom = np.argmax(np.stack(weights), axis=0)
+        pick = lambda i: np.choose(dom, [o[i] for o in orders])
+        r_d, phi_d = pick(1), pick(2)
 
-        # 빛 고리: 뒤쪽 원반이 중력렌즈로 휘어 검은 원을 한 바퀴 감쌈 (거의 같은 두께의 둥근 고리)
-        # 검은 원 바로 바깥에 가는 안쪽 고리 → 어두운 틈 → 굵은 바깥 고리
-        rr = self.r
-        up = -np.sin(self.th)                      # 위쪽 1, 아래쪽 -1
-        ring_start = h * 1.13
-        width = h * (0.40 + (0.10 + 1.2 * (TILT - 0.05)) * up)   # 앞으로 숙일수록 위가 조금 더 두꺼움
-        u = (rr - ring_start) / width              # 고리 안쪽 0 → 바깥 1
-        arc = (np.clip(u * 12 + 1, 0, 1) * np.exp(-0.9 * np.clip(u, 0, None))
-               * np.clip((1.2 - u) / 0.5, 0, 1))
-        # 고리 안의 가는 결: 각도에 따라 휘고, 굵기·세기가 섞인 불규칙한 결
-        q = rr / h
-        th_ = self.th
-        warp = 1.6 * np.sin(th_ * 3 + 0.7) + 0.9 * np.sin(th_ * 7 + 2.3) + 1.1 * np.sin(q * 4.3)
-        fil = (0.55 * np.sin(q * 29 + warp)
-               + 0.30 * np.sin(q * 61 + 1.7 * warp + np.sin(th_ * 11))
-               + 0.15 * np.sin(q * 127 - 0.8 * warp))
-        patch = 0.5 + 0.5 * np.sin(th_ * 2 + 1.1 + 0.8 * np.sin(q * 3))
-        filaments = 1.0 + 0.08 * fil * (0.4 + 0.6 * patch) * np.clip(u * 3, 0, 1)
-        photon = np.exp(-((rr - h * 1.03) / (h * 0.022)) ** 2) * 0.85   # 가는 안쪽 고리
-        outside = np.clip((rr - h * 0.99) / 0.004, 0, 1)
-        frame_edge = np.clip((1.0 - np.maximum(np.abs(px), np.abs(py)) * scale) / 0.08, 0, 1)  # 그림 가장자리에서 0
-        # 앞쪽 원반 띠가 덮는 정도. 띠 뒤로 지나가는 빛 고리 아랫부분·검은 원은 가려짐
-        front = np.clip(y / 0.006 + 0.5, 0, 1)
-        self.band = np.clip(self.disk_base * front * 3.0, 0, 1).astype(np.float32)
-        behind = 1 - 0.95 * self.band
-        self.ring_base = ((1.0 * arc * filaments + photon) * outside * frame_edge * behind).astype(np.float32)
-        self.ring_doppler = (1.0 + 0.12 * -np.cos(self.th)).astype(np.float32)
+        def prof(r, phi):
+            """원반 밝기: 안쪽 끝이 밝고 바깥으로 갈수록 어두워짐. 다가오는 왼쪽이 조금 밝음"""
+            fade = np.clip((r_out - r) / (r_out * 0.3), 0, 1) ** 1.2
+            return (R_IN / np.maximum(r, R_IN)) ** 0.4 * fade * (1.0 + DOPPLER * -np.cos(phi))
+        disk_amp = sum(w * prof(o[1], o[2]) for w, o in zip(weights, orders))
 
-        # ---- 움직이지 않는 빛 (미리 계산해 두고 매 프레임 더하기만 함) ----
-        # 고리 주변 블룸
-        bloom = 0.20 * np.exp(-np.clip(rr - h * 1.5, 0, None) / (h * 0.8)) * behind
-        # 원반 선을 따라 길게 번지는 빛 (화면 끝까지)
-        line_bloom = (0.28 * np.exp(-(np.abs(y) / 0.055) ** 1.3) + 0.10 * np.exp(-np.abs(y) / 0.18)) \
-            * np.clip(1 - np.abs(x) / 1.4, 0, 1) ** 1.2
-        # 원반 선이 고리와 만나는 좌우 두 지점의 강한 빛
-        flare = 0.0
-        for sx in (-1, 1):
-            dx = x - sx * h * 1.45
-            flare = flare + (0.45 * np.exp(-(dx / (h * 0.40)) ** 2 - (y / (h * 0.13)) ** 2)
-                             + 0.2 * np.exp(-(dx ** 2 + (y * 1.4) ** 2) / (h * 0.75) ** 2))
-        # 검은 원 안쪽: 앞쪽 원반 띠가 있는 곳만 빛나고, 띠 위쪽은 완전히 검게
-        # (넓게 번지면 블랙홀 뒤쪽 원반이 비쳐 보이는 것처럼 보여서 막음)
-        inside = np.clip((h - rr) / (h * 0.05), 0, 1)
-        keep = 1 - inside * (1 - np.clip(self.band * 1.5, 0, 1))
-        haze = 0.0
-        line_bloom = line_bloom * keep
-        flare = flare * keep
-        # 바깥쪽 희미한 소용돌이 가스
-        lr = np.log(np.maximum(rr, 1e-3) / h)
-        sw = (np.sin(th_ * 3 - lr * 7 + 1.3) * 0.6 + np.sin(th_ * 5 - lr * 11 + 0.4) * 0.4)
-        swirl = (0.17 * np.clip(sw, 0, 1) ** 1.5 * np.exp(-((q - 2.5) / 1.2) ** 2)
-                 * (0.6 + 0.4 * np.sin(q * 9 + th_ * 2)))
-        # 원반 선 근처에서는 고리 사이의 어두운 틈·그림자 주변 어둠을 빛으로 채워 선과 고리를 하나로 이음
-        near_line = np.exp(-(y / (h * 0.30)) ** 2)
-        gap_fill = 0.4 * near_line * np.exp(-np.clip(rr - h * 1.25, 0, None) / (h * 0.25)) * outside
-        # 원반이 있는 곳은 움직이는 원반이 빛을 내므로 고정된 번짐을 줄임 (안 그러면 하얗게 포화돼서 멈춰 보임)
-        on_disk = 1 - 0.65 * np.clip(self.disk_base * 1.5, 0, 1)
-        self.glow_base = ((bloom * outside + line_bloom + flare + haze + swirl * outside + gap_fill) * frame_edge
-                          * on_disk).astype(np.float32)
+        # 무늬 표에서 읽을 위치 (반지름 칸은 고정, 각도 칸은 매 프레임 회전)
+        lr0, lr1 = math.log(R_IN), math.log(r_out)
+        rho = np.log(np.clip(r_d, R_IN, r_out))
+        ri = np.clip(((rho - lr0) / (lr1 - lr0) * (TEX_R - 1)).round(), 0, TEX_R - 1).astype(np.int32)
+        gy, gx = np.gradient(rho)
+        c_r = np.hypot(gx, gy) / ((lr1 - lr0) / TEX_R)
+        ez = np.exp(1j * phi_d)
+        gy, gx = np.gradient(ez)
+        c_p = np.hypot(np.abs(gx), np.abs(gy)) / (2 * np.pi / TEX_P)
+        lvl = np.clip(np.round(np.log2(np.maximum(np.maximum(c_r, c_p * 0.7), 1.0))), 0, TEX_LEVELS - 1)
+        tex_base = (lvl.astype(np.int32) * (TEX_R * TEX_P) + ri * TEX_P)
+        omega = (R_IN / np.clip(r_d, R_IN, None)) ** 1.5      # 안쪽일수록 빨리 돎 (케플러 회전)
 
-        # 사건의 지평선(검은 그림자) + 주변 은은한 어둠
-        core = np.clip((h * 1.0 - rr) / (h * 0.03) + 0.5, 0, 1)
-        halo = np.clip(1 - (rr - h) / (h * 0.6), 0, 1) ** 2 * 0.2 * (1 - np.exp(-(y / (h * 0.3)) ** 2))
+        # 가는 빛 고리(photon ring): 그림자 가장자리를 감싼 아주 가는 선
+        photon = 0.6 * np.exp(-((b - B_CRIT * 1.004) / (px_b * 0.9)) ** 2) * (1 - wsum)
+        # 그림자: 빛이 빨려 들어가는 곳. 그 바로 바깥도 살짝 어둡게
+        core = _smooth01((B_CRIT - b) / px_b + 0.5)
+        halo = 0.6 * np.clip(1 - (b - B_CRIT) / 1.2, 0, 1) ** 2 * (b > B_CRIT)
         self.shadow = np.maximum(core, halo).astype(np.float32)
-        self.core = core.astype(np.float32)
-        rng = np.random.default_rng(7)
-        self.phases = rng.uniform(0, 2 * np.pi, 8).astype(np.float32)
-        self._prepare_sparse()
 
-    def _streaks(self, theta, spiral, t, speed):
-        """회전하는 흐름 무늬. 대비를 낮게(0.8~1.0) 해서 원반이 끊기지 않고 밝기만 은은하게 흐름"""
-        p = self.phases
-        phi = theta - t * speed + spiral
-        s = (0.45 * np.sin(2 * phi + p[0])
-             + 0.30 * np.sin(5 * phi + p[1] + spiral)
-             + 0.25 * np.sin(9 * phi + p[2] - spiral))
-        return 0.88 + 0.12 * s
-    def _disk_flow(self, tw):
-        """원반 밝기: 빛의 길 하나가 블랙홀을 감고 도는데, 그 폭이 각도에 따라 굵었다 가늘었다 하며 함께 돎
-        (동심원 결을 없애서 토성 고리처럼 보이지 않게)"""
-        phi = self.d_th - tw * 0.6                             # 폭 무늬가 원반과 같이 돎
-        width = (BAND_WIDTH * (1.0 + 0.55 * np.sin(phi * 2 + 0.4) + 0.25 * np.sin(phi * 3 + 1.9))
-                 ).astype(np.float32)                          # 뚱뚱 ↔ 홀쭉
-        m = np.clip((width - self.d_rd) / (0.05 + 0.45 * width), 0, 1)
-        m = m * m * (3 - 2 * m)                                # 바깥 끝을 부드럽게
-        return self._streaks(self.d_th, self.d_sp, tw, self.d_speed) * m
+        # 원반 둘레의 은은한 번짐 (원반 밝기를 크게 흐린 것)
+        sig = max(2.0, 0.05 * c * scale)
+        kf = np.fft.fftfreq(size)
+        blur = np.fft.ifft2(np.fft.fft2(disk_amp) * np.exp(-2 * (np.pi * sig) ** 2
+                                                           * (kf[:, None] ** 2 + kf[None, :] ** 2))).real
+        self.glow_base = ((GLOW * np.clip(blur, 0, None) + photon) * frame_edge).astype(np.float32)
 
-    def _prepare_sparse(self):
-        """빛이 있는 픽셀만 골라 두기 (빈 곳은 계산하지 않아 CPU 절약)"""
+        flat = lambda a_: a_.reshape(-1)
         eps = 0.002
-        # 뒤쪽 원반은 블랙홀이 가림 (앞/뒤 경계는 계단이 생기지 않게 부드럽게)
-        fw = np.clip(self.front_y / 0.006 + 0.5, 0, 1)
-        disk_static = self.disk_base * (fw + (1 - fw) * (1 - self.core))
-        flat = lambda a: a.reshape(-1)
-        # 움직이는 픽셀(원반·고리)을 앞에, 번지는 빛·그림자만 있는 고정 픽셀을 뒤에 둠
-        dyn = flat((disk_static > eps) | (self.ring_base > eps))
+        dyn = flat(disk_amp * DISK_GAIN > eps)
         stat = ~dyn & flat((self.shadow > eps) | (self.glow_base > eps))
         dyn_idx, stat_idx = np.flatnonzero(dyn), np.flatnonzero(stat)
         self.act = np.concatenate([dyn_idx, stat_idx])
         self.n_dyn = len(dyn_idx)
-        self.d_idx = np.flatnonzero(flat(disk_static) > eps)
-        self.r_idx = np.flatnonzero(flat(self.ring_base) > eps)
-        d, r = self.d_idx, self.r_idx
-        self.d_pos = np.searchsorted(dyn_idx, d)     # 움직이는 픽셀 목록 안에서의 위치
-        self.r_pos = np.searchsorted(dyn_idx, r)
-        self.d_amp = (2.2 * flat(disk_static) * flat(self.doppler))[d]
-        self.d_th, self.d_sp, self.d_speed = flat(self.thd)[d], flat(self.spiral)[d], flat(self.disk_speed)[d]
-        self.d_rd = (flat(self.rd)[d] - self.r_in).astype(np.float32)          # 원반 안쪽 끝에서 잰 거리
-        self.r_amp = (flat(self.ring_base) * flat(self.ring_doppler))[r]
-        self.r_th = flat(self.th)[r]
+        d = dyn_idx
+        self.d_amp = (DISK_GAIN * flat(disk_amp)[d]).astype(np.float32)
+        self.d_phi = flat(phi_d)[d].astype(np.float32)
+        self.d_pc = (self.d_phi * (TEX_P / (2 * np.pi))).astype(np.float32)
+        self.d_om = flat(omega)[d].astype(np.float32)
+        self.d_base = flat(tex_base)[d].astype(np.int64)
         self.shadow_act = flat(self.shadow)[self.act]
         self.glow_act = flat(self.glow_base)[self.act]
-        self.npx = self.size * self.size
+        self.npx = size * size
         self._static_key = None
+
+    def _disk_tex(self, tw):
+        """원반 무늬: 무늬 표를 원반 회전대로 돌려서 읽음. 안쪽이 빨리 돌아 결이 늘어나며 흐름.
+        계속 돌리면 결이 동심원처럼 감겨 버리므로, 시간 차를 둔 두 장을 번갈아 섞어서 늘 자연스러운 결을 유지"""
+        P = FLOW_PERIOD
+        acc = 0.0
+        w2 = 0.0
+        tex = _disk_textures()
+        for layer, off in ((0, 0.0), (1, 0.5)):
+            tau = (tw / P + off) % 1.0
+            wl = math.sin(math.pi * tau) ** 2
+            if wl < 1e-4:
+                continue
+            f = self.d_pc - self.d_om * (tau * P * TEX_P / (2 * np.pi)) + layer * 377.0
+            i0 = np.floor(f)
+            a = f - i0
+            i0 = i0.astype(np.int64) & (TEX_P - 1)
+            i1 = (i0 + 1) & (TEX_P - 1)
+            T = tex[layer]
+            acc = acc + wl * (T[self.d_base + i0] * (1 - a) + T[self.d_base + i1] * a)
+            w2 += wl * wl
+        return 1.0 + acc / math.sqrt(w2)
 
     def frame(self, t, tint=DEFAULT_TINT):
         """창 전체 크기 BGRA (premultiplied) 이미지, (픽셀 수, 4) 모양"""
@@ -244,18 +311,20 @@ class BlackHoleRenderer:
 
     @staticmethod
     def _composite(disk, ring, shadow, tint):
-        """원반과 고리의 빛을 '더해서' 하나의 빛으로 합친 뒤 그림자 위에 얹음
-        (한쪽이 다른 쪽을 덮으면 경계에 어두운 선이 생겨서, 실제 빛처럼 더함)"""
+        """원반과 번짐의 빛을 '더해서' 하나의 빛으로 합친 뒤 그림자 위에 얹음
+        원반은 불투명한 가스라 조금만 밝아도 뒤를 다 가리고, 색은 언어 색을 진하게 유지 (가장 밝은 결만 살짝 하얗게)"""
         light = disk * 0.55 + ring * 0.72
-        a_light = np.clip(light, 0, 1)
+        a_light = np.clip(light * 1.8, 0, 1)
         i = np.clip(light, 0, 1.5)
-        hot = 0.45 * i ** 3   # 아주 뜨거운 곳은 하얗게
+        hot = 0.2 * i ** 3
         tr, tg, tb = tint
-        R = np.clip(1.5 * tr * i + hot, 0, 1) * a_light
-        G = np.clip(1.5 * tg * i + hot, 0, 1) * a_light
-        B = np.clip(1.5 * tb * i + hot, 0, 1) * a_light
+        k = 1.25 * i / np.maximum(a_light, 1e-3)     # 불투명도로 나눠 두면 아래에서 곱할 때 원래 밝기가 됨
+        R = np.clip(np.clip(tr * k + hot, 0, 1) * a_light, 0, 1)
+        G = np.clip(np.clip(tg * k + hot, 0, 1) * a_light, 0, 1)
+        B = np.clip(np.clip(tb * k + hot, 0, 1) * a_light, 0, 1)
         a = a_light + (1 - a_light) * shadow
         return B, G, R, np.clip(a, 0, 1)
+
     def compute_static(self, tint):
         """고정 픽셀(self.act[n_dyn:]) 값. 색이 바뀔 때만 다시 계산"""
         key = np.round(as_palette(tint), 3).tobytes()
@@ -268,43 +337,35 @@ class BlackHoleRenderer:
         return self._static
 
     def _glow_angle(self):
-        """움직이지 않는 빛의 색을 정할 각도 (빛 고리 기준 각도)"""
+        """움직이지 않는 빛의 색을 정할 각도"""
         if not hasattr(self, "_act_th"):
             self._act_th = self.th.reshape(-1)[self.act]
         return self._act_th
 
     def compute(self, t, tint=DEFAULT_TINT, dyn_only=False):
         """빛이 있는 픽셀(self.act)의 B, G, R(premultiplied), alpha 값 (0~1)
-        tint: 빛 색 (R, G, B 0~1). dyn_only=True 면 움직이는 픽셀(self.act[:n_dyn])만"""
-        w = SPIN_SPEED
+        dyn_only=True 면 움직이는 픽셀(self.act[:n_dyn])만"""
+        tw = t * SPIN_SPEED
         n = self.n_dyn
-        disk = np.zeros(n, np.float32)
-        ring = self.glow_act[:n].copy()
-        disk[self.d_pos] = self.d_amp * self._disk_flow(t * w)
-        ring_mov = self.r_amp * (0.75 + 0.25 * self._streaks(self.r_th, 0.0, t * w * 1.6, 1.0))
-        ring[self.r_pos] += ring_mov
+        disk = self.d_amp * self._disk_tex(tw)
+        ring = self.glow_act[:n]
         p = as_palette(tint)
         if (p[:, 3] > p[:, 3].sum() * 1e-3).sum() <= 1:     # 한 가지 색: 빠른 길
             col = palette_colors(p, None)
         else:
-            # 원반·고리·고정 빛이 각자 자기 각도의 색을 갖고, 밝기 비율대로 섞음
-            # 원반 색은 흐름 무늬와 같이 돌고(나선 포함), 고리 색은 고리 회전 속도로 돎
-            c_disk = palette_colors(p, self.d_th - t * w * self.d_speed + self.d_sp)
-            c_ring = palette_colors(p, self.r_th - t * w * 1.6)
-            c_glow = palette_colors(p, self._glow_angle()[:n])
-            g = self.glow_act[:n]
-            num = c_glow * g
-            num[:, self.r_pos] += c_ring * ring_mov
-            lum = ring * 0.72
-            num *= 0.72
-            num[:, self.d_pos] += c_disk * (disk[self.d_pos] * 0.55)
-            lum = lum + disk * 0.55
-            col = num / np.maximum(lum, 1e-6)
+            # 원반 색은 원반과 같이 돌고, 고정 빛 색은 화면 기준 각도로
+            c_disk = palette_colors(p, self.d_phi - tw * 0.5)
+            key = np.round(p, 3).tobytes()
+            if getattr(self, "_glow_key", None) != key:          # 고정 빛 색은 팔레트가 바뀔 때만 다시 계산
+                self._glow_col = palette_colors(p, self._glow_angle()[:n]) * (ring * 0.72)
+                self._glow_key = key
+            num = c_disk * (disk * 0.55) + self._glow_col
+            col = num / np.maximum(disk * 0.55 + ring * 0.72, 1e-6)
         dyn = self._composite(disk, ring, self.shadow_act[:n], col)
         if dyn_only:
             return dyn
         st = self.compute_static(tint)
-        return tuple(np.concatenate([p, q]) for p, q in zip(dyn, st))
+        return tuple(np.concatenate([p_, q_]) for p_, q_ in zip(dyn, st))
 
 
 def make_space_background(w, h, cx, cy, hole_r, more_holes=()):
