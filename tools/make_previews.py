@@ -1,4 +1,4 @@
-"""README 용 미리보기 이미지 생성 (docs/hero.png, docs/colors/*.png)
+"""README 용 미리보기 이미지 생성 (docs/hero.png, docs/colors/*.png, docs/gallery/sizes.png 등)
 
 실행: python tools/make_previews.py
 """
@@ -50,3 +50,14 @@ make_profile.caption(_w, [(tg.describe_langs(tg.parse_langs("Python:3,Kotlin:2")
                           ("64 contributions / 7d", 0.7)]).resize((400, 400)).save(
     os.path.join(OUT, "phone_widget.png"), optimize=True)
 print("phone_widget")
+
+# contribution 수에 따른 크기 비교 (docs/gallery/sizes.png): 같은 색으로 0·7·30·70개일 때를 나란히
+_tiles = []
+for _n in (0, 7, 30, 70):
+    _img = Image.fromarray(render.render_still(300, 200, 260, tg.contrib_to_scale(_n), _pal))
+    _tiles.append(make_profile.caption(_img, [(f"{_n} contributions", 1.0)]))
+_sheet = Image.new("RGB", (300 * len(_tiles), 200))
+for _k, _t in enumerate(_tiles):
+    _sheet.paste(_t, (300 * _k, 0))
+_sheet.save(os.path.join(OUT, "gallery", "sizes.png"), optimize=True)
+print("sizes")
