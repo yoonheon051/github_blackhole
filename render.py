@@ -149,10 +149,13 @@ class BlackHoleRenderer:
             dx = x - sx * h * 1.45
             flare = flare + (1.5 * np.exp(-(dx / (h * 0.40)) ** 2 - (y / (h * 0.13)) ** 2)
                              + 0.45 * np.exp(-(dx ** 2 + (y * 1.4) ** 2) / (h * 0.75) ** 2))
-        # 검은 원 안쪽, 원반 선 아래로 뿌옇게 번진 빛
+        # 검은 원 안쪽: 원반 선 바로 옆만 살짝 번지고 나머지는 완전히 검게
+        # (선 위아래로 넓게 번지면 블랙홀 뒤쪽 원반이 비쳐 보이는 것처럼 보여서 좁게 막음)
         inside = np.clip((h - rr) / (h * 0.05), 0, 1)
-        haze = inside * (0.55 * np.exp(-np.clip(y, 0, None) / (h * 0.45)) * np.clip((y + 0.012) / 0.01, 0, 1)
-                         + 0.12 * np.exp(-np.clip(-y, 0, None) / (h * 0.12)))
+        haze = inside * 0.7 * np.exp(-(y / (h * 0.07)) ** 2)
+        hug = 1 - inside * (1 - np.exp(-(y / (h * 0.14)) ** 2))   # 검은 원 안에서는 선 근처 빛만 남김
+        line_bloom = line_bloom * hug
+        flare = flare * hug
         # 바깥쪽 희미한 소용돌이 가스
         lr = np.log(np.maximum(rr, 1e-3) / h)
         sw = (np.sin(th_ * 3 - lr * 7 + 1.3) * 0.6 + np.sin(th_ * 5 - lr * 11 + 0.4) * 0.4)
