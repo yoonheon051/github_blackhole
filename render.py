@@ -21,6 +21,9 @@ ROLL_DEG = 12           # 블랙홀 전체 기울기 (양수: 원반 선이 오�
 HORIZON = 0.24         # 사건의 지평선(검은 원) 반지름, 창 반지름 대비
 STAR_DENSITY = 1 / 700  # 픽셀당 별 개수
 MIX_SHARPNESS = 2.5    # 여러 색을 섞을 때 색 경계의 선명함 (클수록 또렷, 작을수록 뿌옇게 섞임)
+COOL_TINT = (1.0, 0.30, 0.10)   # 오래 쉬어서 다 식었을 때 원반 색 (어두운 붉은빛)
+COOL_MIX = 0.8         # 다 식었을 때 원래 색 대신 붉은빛을 섞는 비율
+COOL_DIM = 0.5         # 다 식었을 때 밝기를 줄이는 비율
 
 
 def as_palette(tint):
@@ -40,6 +43,20 @@ def palette_avg(tint):
     lin = (p[:, :3] ** 2.2 * w[:, None]).sum(0) / w.sum()
     c = lin ** (1 / 2.2)
     return tuple(float(x) for x in c / max(c.max(), 1e-3))
+
+
+def cool_palette(tint, heat):
+    """원반 열기(1: 뜨거움 → 0: 다 식음)에 따라 색을 붉은빛 쪽으로 바꾼 팔레트"""
+    p = as_palette(tint).copy()
+    cool = 1.0 - heat
+    if cool > 0:
+        p[:, :3] = p[:, :3] * (1 - COOL_MIX * cool) + np.array(COOL_TINT, np.float32) * (COOL_MIX * cool)
+    return p
+
+
+def cool_dim(heat):
+    """원반 열기에 따른 밝기 배율 (식을수록 어두워짐)"""
+    return 1.0 - COOL_DIM * (1.0 - heat)
 
 
 def palette_colors(tint, angle):

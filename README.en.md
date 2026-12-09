@@ -19,6 +19,7 @@ GitHub profile · Windows live wallpaper · Android wallpaper/widget, all from o
 
 - **Languages blend**: Languages from your recently pushed repos are mixed by share. Instead of averaging into a muddy color, each language owns a slice of the disk and they swirl together, blending at the edges.
 - **It shrinks when you rest**: Size is based on the **last 7 days** of contributions, not lifetime totals. Busy week, big hole. Quiet week, it shrinks back.
+- **It reacts to your GitHub activity** (PC wallpaper): push commits and light spirals into the hole; merge a PR or publish a release and jets fire out. Rest for days and the disk cools to a dim red; keep a streak going and it spins faster.
 - **Seamless loop**: The spinning disk loops without a visible seam.
 - **Same hole everywhere**: Profile GIF, a Windows live wallpaper (behind your desktop icons), and Android wallpaper / lock screen / widget images, all drawn by the same rules.
 - **Just fork it**: GitHub Actions draws and refreshes it. No server, no token required.
@@ -39,6 +40,10 @@ GitHub profile · Windows live wallpaper · Android wallpaper/widget, all from o
 ### By contributions in the last 7 days
 
 <img src="docs/gallery/sizes.png" width="100%" alt="size by contribution count">
+
+### By GitHub activity (PC wallpaper)
+
+<img src="docs/gallery/events.png" width="100%" alt="effects for commits, PR merges, releases and rest">
 
 ## Make your own (3 steps)
 
@@ -80,7 +85,18 @@ On Android, apps like **MacroDroid** or **Tasker** can download the wallpaper pe
 
 ## Windows live wallpaper
 
-An animated black hole drawn behind your desktop icons (WorkerW layer, Windows 11 24H2 compatible). It pauses when a maximized or fullscreen window covers the desktop, and quits with `Ctrl + Alt + Q`.
+An animated black hole drawn behind your desktop icons (WorkerW layer, Windows 11 24H2 compatible). Every monitor gets its own black hole at its center, and each one pauses while a maximized or fullscreen window covers it. Quit with `Ctrl + Alt + Q`.
+
+It also reacts to what you do on GitHub. Every minute it checks the `pushed_at` time of your 10 most recently pushed repos (the events feed can lag by hours) and looks up what changed:
+
+| Event | Effect |
+| --- | --- |
+| New commits by you (up to 8) | That many blobs of light spiral in along the disk, arc over the top of the ring while behind the hole, and flash when they hit the horizon |
+| PR merged | Two blobs plus jets along the disk's axis (about 4.5 s) |
+| Release published | Bigger, longer jets and a strong flash |
+| New repo | Six blobs and a flash |
+
+From 24 hours after your last active day, the disk slowly cools until it is a dim red at 7 days; any new event heats it right back up. A streak of consecutive active days makes it spin faster, up to 1.6x at 14 days.
 
 ```powershell
 python -m pip install --target _lib numpy   # Python 3.13
@@ -88,7 +104,7 @@ gh auth login                                # private repos/contributions count
 run_blackhole.bat
 ```
 
-Test options: `pythonw blackhole.py --lang Python:3,Kotlin:2 --contrib 40`, `--overlay` (floats above all windows, click-through), `--bench`.
+Test options: `pythonw blackhole.py --lang Python:3,Kotlin:2 --contrib 40`, `--demo` (fake commits, merges and releases every few seconds), `--streak 10`, `--idle 168` (fully cooled), `--overlay` (floats above all windows, click-through), `--bench`.
 
 ## Local preview
 
@@ -110,6 +126,7 @@ python tools/make_profile.py --login <you> --out dist/blackhole.gif   # real dat
 
 ## Limitations
 
+- Activity effects, cooling and spin speed are wallpaper-only; the profile GIF and phone images don't have them. Effects show up to a minute after you push.
 - Contributions follow GitHub's own counting rules (e.g. commits outside the default branch or in forks may not count).
 - The GIF uses 256 colors, so soft glows may show slight banding. GitHub's image cache can delay updates by a few minutes.
 - GitHub disables scheduled workflows in public repos after 60 days without activity. If you get the email, re-enable it in the Actions tab.

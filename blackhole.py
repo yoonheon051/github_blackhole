@@ -3,10 +3,13 @@
 - 화면 정중앙에 블랙홀이 있고, 강착원반(사건의 지평선 주변 빛 고리)이 계속 돌아갑니다.
 - 기본: 배경화면 모드. 바탕화면 아이콘 뒤, 별이 박힌 우주 배경 위에 그려집니다.
   창이 화면을 덮고 있으면(최대화·전체화면) 멈춰서 CPU를 아낍니다.
+- 깃허브 사건에 반응: 커밋을 푸시하면 빛이 빨려 들고, PR 머지·릴리스면 제트가 뿜어져 나옴.
+  오래 쉬면 원반이 식어서 붉고 어두워지고, 연속 작업일(스트릭)이 길수록 빨리 돎 (triggers.py, effects.py)
 - --overlay 로 실행하면 예전처럼 모든 창 위에 떠 있는 시메지 모드 (클릭은 통과).
 - 끄기: Ctrl + Alt + Q  (끄면 원래 배경화면으로 돌아감)
 
 실행: run_blackhole.bat  (또는  pythonw blackhole.py [--overlay])
+효과 확인: pythonw blackhole.py --demo   (몇 초마다 가짜 커밋·머지·릴리스를 일으킴)
 필요: Windows, Python 3.13, numpy (_lib 폴더에 들어 있음)
 """
 import ctypes
@@ -20,7 +23,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "_li
 import numpy as np  # noqa: E402
 import threading  # noqa: E402
 
-from render import HORIZON, BlackHoleRenderer, make_space_background, palette_avg  # noqa: E402
+from effects import HoleEffects  # noqa: E402
+from render import HORIZON, BlackHoleRenderer, cool_dim, cool_palette, make_space_background, palette_avg  # noqa: E402
 from triggers import Triggers, weights_palette  # noqa: E402
 
 # ---------------- 설정 ----------------
@@ -100,7 +104,9 @@ gdi32.SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]
 class HoleController:
     """트리거가 정한 목표 색·크기로 블랙홀을 부드럽게 바꿔 줌
     - 색: 매 프레임 조금씩 목표 색으로 섞음
-    - 크기: 새 크기의 그림 준비(무거움)를 백그라운드에서 하고, 다 되면 바꿔 끼움 (조금씩 여러 번)"""
+    - 크기: 새 크기의 그림 준비(무거움)를 백그라운드에서 하고, 다 되면 바꿔 끼움 (조금씩 여러 번)
+    - 회전: 스트릭에 따라 속도가 바뀜. 시간 대신 '돈 양(phase)'을 쌓아서 속도가 바뀌어도 튀지 않음
+    - 열기: 오래 쉬면 식음. 바뀔 때 무거운 계산을 피하려고 0.02 단위로만 바꿈 (heat_q)"""
 
     STEP = 0.03   # 한 번에 바꾸는 크기
 
@@ -112,12 +118,20 @@ class HoleController:
         self.version = 0          # 그림이 바뀔 때마다 1씩 (배경화면 모드에서 영역 다시 칠할 때 씀)
         self._next = None
         self._building = False
+        self.phase = 0.0          # 지금까지 돈 양 (초 단위, 기본 속도 기준)
+        self.spin = triggers.target_spin
+        self.heat = triggers.target_heat
+        self.heat_q = round(self.heat * 50) / 50
 
     def update(self, dt):
         target = np.array(self.triggers.target_weights, np.float32)
         self.weights += (target - self.weights) * (1 - math.exp(-dt / 1.5))
         if np.abs(target - self.weights).max() < 1e-3:
             self.weights[:] = target
+        self.spin += (self.triggers.target_spin - self.spin) * (1 - math.exp(-dt / 3.0))
+        self.phase += dt * self.spin
+        self.heat += (self.triggers.target_heat - self.heat) * (1 - math.exp(-dt / 4.0))
+        self.heat_q = round(self.heat * 50) / 50
 
         if self._next is not None:
             self.renderer, self._next = self._next, None
@@ -146,7 +160,12 @@ class HoleController:
 
     @property
     def palette(self):
-        return weights_palette(self.weights)
+        return cool_palette(weights_palette(self.weights), self.heat_q)   # 식을수록 붉은빛으로
+
+    @property
+    def dim(self):
+        """밝기 배율 (식을수록 어두워짐)"""
+        return cool_dim(self.heat_q)
 
     @property
     def tint(self):
@@ -155,14 +174,13 @@ class HoleController:
 
 
 def parse_overrides():
-    """테스트용: --lang Kotlin (또는 Python:3,Kotlin:1)  /  --contrib 40  로 트리거 값을 직접 지정"""
-    lang = contrib = None
+    """테스트용: 트리거 값을 직접 지정
+    --lang Kotlin (또는 Python:3,Kotlin:1)  /  --contrib 40  /  --streak 10 (연속 작업일)
+    --idle 120 (마지막 활동 뒤 지난 시간)  /  --demo (몇 초마다 가짜 사건)"""
     a = sys.argv
-    if "--lang" in a:
-        lang = a[a.index("--lang") + 1]
-    if "--contrib" in a:
-        contrib = int(a[a.index("--contrib") + 1])
-    return Triggers(lang, contrib).start()
+    val = lambda k, f: f(a[a.index(k) + 1]) if k in a else None
+    return Triggers(val("--lang", str), val("--contrib", int), demo="--demo" in a,
+                    streak_override=val("--streak", int), idle_override=val("--idle", float)).start()
 
 
 # ---------------- 오버레이(시메지) 모드 ----------------
@@ -196,7 +214,6 @@ def main_overlay():
     user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
 
     msg = wintypes.MSG()
-    t0 = time.perf_counter()
     frame_dt = 1.0 / FPS
     n = 0
     running = True
@@ -211,7 +228,7 @@ def main_overlay():
             break
 
         hole.update(frame_dt)
-        img = hole.frame(start - t0)
+        img = hole.frame(hole.phase)
         ctypes.memmove(bits, img.ctypes.data, nbytes)
         user32.UpdateLayeredWindow(hwnd, screen_dc, ctypes.byref(pt_dst), ctypes.byref(sz), mem_dc,
                                    ctypes.byref(pt_src), 0, ctypes.byref(blend), ULW_ALPHA)
@@ -386,6 +403,8 @@ class MonitorHole:
         self.act_bg = None
         self.version = self.hole.version
         self.last = time.perf_counter()
+        self.fx = HoleEffects(size)        # 깃허브 사건 효과 (빨려 드는 빛·번쩍임·제트)
+        self.dim = self.hole.dim
 
     @property
     def hole_r(self):
@@ -414,21 +433,40 @@ class MonitorHole:
     def paint_static(self):
         """번지는 빛만 있는 고정 픽셀을 칠함 (색·크기·배경이 바뀔 때만)"""
         n = self.hole.renderer.n_dyn
+        self.dim = self.hole.dim
         B, G, R, a = self.hole.compute_static()
-        px = np.stack([B, G, R], axis=1) + (1 - a)[:, None] * self.act_bg[n:]
+        px = np.stack([B, G, R], axis=1) * self.dim + (1 - a)[:, None] * self.act_bg[n:]
         self.region[self.act[n:]] = (px * 255).astype(np.uint8)
 
-    def draw(self, now, t, hwnd, mem_dc):
+    def draw(self, now, hwnd, mem_dc):
         self.update(now)
-        B, G, R, a = self.hole.compute(t, dyn_only=True)
+        B, G, R, a = self.hole.compute(self.hole.phase, dyn_only=True)
         n = self.hole.renderer.n_dyn
-        px = np.stack([B, G, R], axis=1) + (1 - a)[:, None] * self.act_bg[:n]
+        px = np.stack([B, G, R], axis=1) * self.dim + (1 - a)[:, None] * self.act_bg[:n]
         self.region[self.act[:n]] = (px * 255).astype(np.uint8)
         self.canvas[self.ys, self.xs, :3] = self.region_view
+        self._draw_fx(now)
         hdc = user32.GetDC(hwnd)
         gdi32.BitBlt(hdc, self.xs.start, self.ys.start, self.xs.stop - self.xs.start, self.ys.stop - self.ys.start,
                      mem_dc, self.xs.start, self.ys.start, SRCCOPY)
         user32.ReleaseDC(hwnd, hdc)
+
+    def _draw_fx(self, now):
+        """사건 효과의 빛을 블랙홀 그림 위에 더함 (그림은 매 프레임 새로 복사되니 지난 효과는 저절로 지워짐)"""
+        add = self.fx.render(now, self.hole.renderer.scale, self.hole.tint * self.dim)
+        if add is None:
+            return
+        y0, x0, arr = add
+        h, w = arr.shape[:2]
+        # 그림(size×size) 좌표 → 화면에 보이는 부분(ry, rx)만
+        sy0, sy1 = max(y0, self.ry.start), min(y0 + h, self.ry.stop)
+        sx0, sx1 = max(x0, self.rx.start), min(x0 + w, self.rx.stop)
+        if sy0 >= sy1 or sx0 >= sx1:
+            return
+        src = arr[sy0 - y0:sy1 - y0, sx0 - x0:sx1 - x0, ::-1]   # RGB → BGR
+        cy0, cx0 = self.ys.start + sy0 - self.ry.start, self.xs.start + sx0 - self.rx.start
+        dst = self.canvas[cy0:cy0 + (sy1 - sy0), cx0:cx0 + (sx1 - sx0), :3]
+        dst[:] = np.minimum(dst + np.minimum(src * 255, 255).astype(np.uint16), 255).astype(np.uint8)
 
 
 def main_wallpaper():
@@ -467,12 +505,13 @@ def main_wallpaper():
     main = holes[0]
     bg_static, glow = make_space_background(W, H, main.cx, main.cy, main.hole_r,
                                             [(h.cx, h.cy, h.hole_r) for h in holes[1:]])
-    bg_weights = None
+    bg_weights = bg_heat = None
 
     def paint_background():
-        """우주 배경 + 언어 색 빛을 화면 전체에 다시 칠함 (색이 바뀔 때만, 무거움)"""
-        nonlocal bg_weights
+        """우주 배경 + 언어 색 빛을 화면 전체에 다시 칠함 (색·열기가 바뀔 때만, 무거움)"""
+        nonlocal bg_weights, bg_heat
         bg_weights = main.hole.weights.copy()
+        bg_heat = main.hole.heat_q
         bgr = np.array(main.hole.tint, np.float32)[::-1]
         bg = bg_static + glow[..., None] * bgr
         np.clip(bg, 0, 1, out=bg)
@@ -512,7 +551,6 @@ def main_wallpaper():
     user32.RegisterHotKey(None, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, ord("Q"))
 
     msg = wintypes.MSG()
-    t0 = time.perf_counter()
     frame_dt = 1.0 / FPS
     covered, last_check = set(), 0.0
     running = True
@@ -529,17 +567,21 @@ def main_wallpaper():
         if start - last_check > 0.5:
             last_check = start
             covered = covered_monitors(monitors)     # 창에 가려진 모니터는 그리기를 멈춤
+        for kind, n in triggers.pop_events():        # 깃허브 사건 → 모든 모니터의 블랙홀에 효과
+            for h in holes:
+                h.fx.trigger(kind, n, start)
 
         visible = [h for i, h in enumerate(holes) if i not in covered]
         if visible:
-            # 언어 색이 바뀌는 중이면 배경 빛도 따라 바꿈 (0.4초에 한 번만)
-            if np.abs(main.hole.weights - bg_weights).max() > 0.01 and start - last_bg > 0.4:
+            # 언어 색·열기가 바뀌는 중이면 배경 빛도 따라 바꿈 (0.4초에 한 번만)
+            changed = np.abs(main.hole.weights - bg_weights).max() > 0.01 or main.hole.heat_q != bg_heat
+            if changed and start - last_bg > 0.4:
                 last_bg = start
                 paint_background()
                 user32.InvalidateRect(hwnd, None, False)
             for h in holes:
                 if h in visible:
-                    h.draw(start, start - t0, hwnd, mem_dc)
+                    h.draw(start, hwnd, mem_dc)
                 else:
                     h.update(start)   # 가려진 모니터도 색·크기는 같이 따라가게
             wait = frame_dt
