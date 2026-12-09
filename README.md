@@ -316,6 +316,7 @@ pythonw blackhole.py --lang Python:3,Kotlin:2 --contrib 40
 | `FPS` | 30 | 초당 프레임 수. 낮추면 CPU를 덜 쓴다 |
 | `SPIN_SPEED` | 0.9 | 원반 회전 속도 |
 | `PITCH_DEG` | 4.5 | 앞으로 숙인 각도. 0이면 정확히 옆모습 |
+| `BAND_WIDTH` | 0.30 | 원반 빛의 길 평균 폭. 이 폭이 돌면서 굵었다 가늘었다 한다 |
 | `DISK_PITCH_DEG` | 10 | 강착원반을 내려다보는 각도. 클수록 앞쪽 원반 띠가 두꺼워지고 검은 원 아래를 더 많이 가린다 |
 | `ROLL_DEG` | 12 | 원반 선이 기울어진 각도. 0이면 수평 |
 | `HORIZON` | 0.24 | 사건의 지평선(검은 원) 크기 |

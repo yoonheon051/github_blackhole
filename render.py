@@ -20,6 +20,7 @@ TILT = math.sin(math.radians(PITCH_DEG))   # 원반이 화면에서 납작해지
 DISK_PITCH_DEG = 10    # 강착원반을 내려다보는 각도. 앞쪽 원반이 검은 원 아래를 가리는 띠의 두께를 정함
 DISK_TILT = math.sin(math.radians(DISK_PITCH_DEG))
 ROLL_DEG = 12           # 블랙홀 전체 기울기 (양수: 원반 선이 오른쪽 위로 올라감)
+BAND_WIDTH = 0.30       # 원반 빛의 길 평균 폭 (창 반지름 대비). 이 폭이 돌면서 굵었다 가늘었다 함
 HORIZON = 0.24         # 사건의 지평선(검은 원) 반지름, 창 반지름 대비
 STAR_DENSITY = 1 / 700  # 픽셀당 별 개수
 MIX_SHARPNESS = 2.5    # 여러 색을 섞을 때 색 경계의 선명함 (클수록 또렷, 작을수록 뿌옇게 섞임)
@@ -111,14 +112,8 @@ class BlackHoleRenderer:
         ramp_in = np.clip((rd - r_in) / 0.06, 0, 1) ** 0.7   # 안쪽 끝은 또렷하게
         fall = np.clip((r_in / np.maximum(rd, 1e-3)) ** 0.45, 0, 1)
         edge_out = np.clip((r_out - rd) / 0.22, 0, 1) ** 0.8     # 바깥 끝이 타원 모양으로 드러나게
-        # 원반의 가는 결: 동심원을 따라가되 각도에 따라 휘고 세기가 들쭉날쭉해서 끊긴 고리처럼 보이지 않음
-        # 원반의 가는 결은 원반과 함께 돌아야 해서 매 프레임 계산함 (_disk_flow). 여기서는 재료만 준비
-        qd = rd / h
-        self.qd = qd
-        # 납작하게 눌린 원반이라 세로로 결이 아주 촘촘해짐 → 한 픽셀보다 가는 결은 흐리게 지워서 계단 무늬를 막음
-        gy, gx = np.gradient(qd)
-        dq = np.hypot(gx, gy)                       # 한 픽셀 갈 때 qd 변화량
-        self.fil_w = [a * np.clip(1.0 - k * dq / 1.2, 0, 1) for k, a in ((23, 0.5), (53, 0.3), (109, 0.2))]
+        # 원반은 결 없는 빛의 길 하나. 그 바깥 끝이 돌면서 뚱뚱해졌다 홀쭉해짐 (_disk_flow 에서 매 프레임)
+        self.r_in = r_in
         frame_edge = np.clip((1.0 - np.maximum(np.abs(px), np.abs(py)) * scale) / 0.08, 0, 1)  # 그림 가장자리에서 0
         self.disk_base = (ramp_in * fall * edge_out * frame_edge).astype(np.float32)
         self.doppler = (1.0 + 0.22 * -np.cos(self.thd)).astype(np.float32)   # 다가오는 왼쪽이 더 밝음
@@ -203,16 +198,14 @@ class BlackHoleRenderer:
              + 0.25 * np.sin(9 * phi + p[2] - spiral))
         return 0.88 + 0.12 * s
     def _disk_flow(self, tw):
-        """원반 밝기 무늬: 가는 결과 덩어리가 원반과 함께 돎. 안쪽일수록 빨리 돌아서(차등 회전) 결이 늘어나며 흐름
-        (NASA 블랙홀 시각화처럼 원반 전체가 흘러가 보이게)"""
-        phi = self.d_th - tw * self.d_speed                    # 원반과 같이 도는 각도
-        warp = 1.3 * np.sin(phi * 2 + 0.4) + 0.7 * np.sin(phi * 5 + 1.9) + self.d_wq
-        q1, q2, q3 = self.d_q
-        w1, w2, w3 = self.d_fw
-        fil = w1 * np.sin(q1 + warp) + w2 * np.sin(q2 + 1.5 * warp) + w3 * np.sin(q3 - warp)
-        clump = 0.5 + 0.5 * np.sin(phi * 3 + self.d_cq) * np.sin(phi * 2 - 0.7 + 0.5 * self.d_cq)
-        tex = 1.0 + 0.3 * fil * (0.5 + 0.5 * clump)
-        return self._streaks(self.d_th, self.d_sp, tw, self.d_speed) * tex * (0.7 + 0.3 * clump)
+        """원반 밝기: 빛의 길 하나가 블랙홀을 감고 도는데, 그 폭이 각도에 따라 굵었다 가늘었다 하며 함께 돎
+        (동심원 결을 없애서 토성 고리처럼 보이지 않게)"""
+        phi = self.d_th - tw * 0.6                             # 폭 무늬가 원반과 같이 돎
+        width = (BAND_WIDTH * (1.0 + 0.55 * np.sin(phi * 2 + 0.4) + 0.25 * np.sin(phi * 3 + 1.9))
+                 ).astype(np.float32)                          # 뚱뚱 ↔ 홀쭉
+        m = np.clip((width - self.d_rd) / (0.05 + 0.45 * width), 0, 1)
+        m = m * m * (3 - 2 * m)                                # 바깥 끝을 부드럽게
+        return self._streaks(self.d_th, self.d_sp, tw, self.d_speed) * m
 
     def _prepare_sparse(self):
         """빛이 있는 픽셀만 골라 두기 (빈 곳은 계산하지 않아 CPU 절약)"""
@@ -234,11 +227,7 @@ class BlackHoleRenderer:
         self.r_pos = np.searchsorted(dyn_idx, r)
         self.d_amp = (2.2 * flat(disk_static) * flat(self.doppler))[d]
         self.d_th, self.d_sp, self.d_speed = flat(self.thd)[d], flat(self.spiral)[d], flat(self.disk_speed)[d]
-        q = flat(self.qd)[d]
-        self.d_q = [(q * k).astype(np.float32) for k in (23, 53, 109)]          # 결 위상 (반지름 방향)
-        self.d_fw = [flat(w)[d].astype(np.float32) for w in self.fil_w]          # 결 세기 (계단 방지 반영)
-        self.d_wq = (0.8 * np.sin(q * 2.1)).astype(np.float32)                  # 결이 반지름 따라 휘는 정도
-        self.d_cq = (0.6 + 0.9 * np.sin(q * 1.7)).astype(np.float32)            # 덩어리 무늬 위상
+        self.d_rd = (flat(self.rd)[d] - self.r_in).astype(np.float32)          # 원반 안쪽 끝에서 잰 거리
         self.r_amp = (flat(self.ring_base) * flat(self.ring_doppler))[r]
         self.r_th = flat(self.th)[r]
         self.shadow_act = flat(self.shadow)[self.act]
