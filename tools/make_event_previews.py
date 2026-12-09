@@ -1,6 +1,6 @@
 """README 용 사건 효과 미리보기 (docs/gallery/events.png)
 
-빨려 드는 빛 → 지평선 번쩍임 → PR 머지 제트 → 릴리스 제트 → 오래 쉬어 식은 모습을 한 줄로 그림.
+감겨 드는 빛 → PR 머지 플레어 → 릴리스 플레어 → 오래 쉬어 식은 모습을 한 줄로 그림.
 실행: python tools/make_event_previews.py
 """
 import os
@@ -17,7 +17,7 @@ import triggers as tg  # noqa: E402
 from effects import HoleEffects  # noqa: E402
 
 SIZE, SCALE = 420, 0.86           # 블랙홀 그림 크기, 크기 비율
-TILE_W, TILE_H = 300, 380         # 칸 하나 크기 (제트가 들어가게 세로로 김)
+TILE_W, TILE_H = 300, 220         # 칸 하나 크기
 PAL = tg.lang_palette({"Python": 0.6, "Kotlin": 0.4})
 
 
@@ -54,10 +54,9 @@ def play(events, until):
 
 
 tiles = [
-    ("커밋 3개: 빨려 드는 빛", still(PAL, 2.9, fx=play([("commit", 3, 0.0)], 2.9))),
-    ("지평선에 닿으면 번쩍", still(PAL, 4.6, fx=play([("commit", 1, 0.0)], 4.4))),
-    ("PR 머지: 제트", still(PAL, 2.4, fx=play([("merge", 1, 0.0)], 2.4))),
-    ("릴리스: 더 큰 제트", still(PAL, 2.6, fx=play([("release", 1, 0.0)], 2.6))),
+    ("커밋 3개: 감겨 들어 붉게 사라지는 빛", still(PAL, 3.6, fx=play([("commit", 3, 0.0)], 3.6))),
+    ("PR 머지: 핫스팟 플레어", still(PAL, 2.4, fx=play([("merge", 1, 0.0)], 2.4))),
+    ("릴리스: 더 밝은 플레어 둘", still(PAL, 1.7, fx=play([("release", 1, 0.0)], 1.7))),
     ("7일 넘게 쉼: 식은 원반", still(render.cool_palette(PAL, 0.0), 1.3, dim=render.cool_dim(0.0))),
 ]
 

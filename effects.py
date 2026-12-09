@@ -1,9 +1,15 @@
 """깃허브 사건에 반응하는 일회성 효과 (배경화면 모드에서 씀)
 
-- 빨려 드는 빛: 커밋을 푸시하면 커밋 수만큼 빛 덩어리가 원반을 따라 나선을 그리며 블랙홀로 떨어짐.
-  블랙홀 뒤로 돌아가는 동안에는 중력렌즈로 휜 상이 위쪽 빛 고리를 따라 넘어가는 모습으로 보임
-- 번쩍임: 빛 덩어리가 사건의 지평선에 닿으면 빛 고리와 원반 선이 잠깐 밝아짐
-- 제트: PR 머지·릴리스면 원반에 수직인 방향(위아래)으로 빛 기둥이 뿜어져 나옴 (릴리스가 더 크고 김)
+실제 블랙홀 물리를 흉내 냄 (가르강튀아처럼 물질이 조금씩만 떨어지는 조용한 블랙홀이라 제트는 없음)
+
+- 빨려 드는 빛 (커밋): 커밋 수만큼 가스 덩어리가 원반을 따라 천천히 감겨 들어가며 점점 뜨거워짐.
+  가장 안쪽 안정 궤도(ISCO)를 넘으면 그때부터 빠르게 곤두박질치고, 중력 적색편이로 붉어지고 어두워지며
+  지평선 앞에서 희미하게 사라짐 (바깥에서 보면 번쩍이지 않음)
+- 핫스팟 플레어 (PR 머지·릴리스): 원반 안쪽 가장자리에 밝은 점이 생겨 몇 바퀴 빠르게 돎.
+  다가오는 쪽에서는 도플러 효과로 훨씬 밝고 푸르게, 멀어지는 쪽에서는 어둡고 붉게 보여서 한 바퀴마다 깜빡임.
+  블랙홀 뒤로 가면 중력렌즈로 휜 상이 위쪽 빛 고리를 따라 넘어감. 플레어가 밝을 때 주변 고리도 은은하게 밝아짐.
+  우리 은하 중심 블랙홀(Sgr A*)에서 관측되는 플레어와 같은 현상. 릴리스가 더 밝고, 오래 가고, 점이 둘
+- 두 효과 모두 원반과 같은 방향(각도가 커지는 쪽)으로 돎
 
 효과는 블랙홀 그림 위에 '더하는' 빛만 만듦. 반 해상도로 계산해서 2배로 키워 씀 (빛이라 흐려도 티가 안 남).
 아무 효과도 없을 때는 계산하지 않고, 있을 때도 효과가 닿는 네모 칸 안에서만 계산함.
@@ -14,15 +20,24 @@ import numpy as np
 
 from render import HORIZON, ROLL_DEG, TILT
 
-JET_TINT = np.array([0.72, 0.86, 1.0], np.float32)   # 제트는 언어 색에 푸른 흰빛을 섞음
+ISCO = HORIZON * 1.3          # 가장 안쪽 안정 궤도 반지름. 여기서부터 곤두박질침
+REDSHIFT_TINT = np.array([1.0, 0.25, 0.08], np.float32)   # 지평선 근처에서 붉어지는 색
 MAX_PARTICLES = 24
 TRAIL = 28            # 꼬리 점 개수 (촘촘해야 구슬처럼 끊겨 보이지 않음)
 TRAIL_STEP = 0.0035   # 꼬리 점 사이 간격 (경로 진행 비율)
+SPOT_TRAIL = 24       # 핫스팟 꼬리 점 개수
+SPOT_ARC = 0.05       # 핫스팟 꼬리 점 사이 각도 (라디안). 빨리 돌아서 짧은 호처럼 번져 보임
 
 
 def _smooth(x):
     x = min(max(x, 0.0), 1.0)
     return x * x * (3 - 2 * x)
+
+
+def _doppler(phi, strength):
+    """원반 위 각도에서의 도플러 밝기 배율. 다가오는 쪽(cos φ < 0, 화면 왼쪽)이 밝음
+    render.py 원반의 밝은 쪽과 같은 방향"""
+    return (1.0 + strength * -np.cos(phi)) ** 3 / (1.0 + strength ** 2 * 3)
 
 
 class HoleEffects:
@@ -36,7 +51,7 @@ class HoleEffects:
         self.buf = np.zeros((self.G, self.G, 3), np.float32)
         self.box = None                    # 이번 프레임에 빛을 더한 칸 [y0, y1, x0, x1] (반 해상도)
         self.rng = np.random.default_rng(seed)
-        self.particles, self.flashes, self.jets = [], [], []
+        self.particles, self.spots = [], []
         self._geo = {}                     # 크기(scale)마다 한 번만 계산하는 효과 모양
 
     # ---------------- 사건 → 효과 ----------------
@@ -45,31 +60,52 @@ class HoleEffects:
             self._infall(min(int(n), 8), now)
         elif kind == "repo":
             self._infall(6, now)
-            self.flashes.append([now, 0.6])
         elif kind == "merge":
-            self._infall(2, now)
-            self.jets.append([now + 0.4, 1.0, 4.5])
-            self.flashes.append([now + 0.4, 0.9])
+            self._flare(now, bright=1.0, dur=7.0, count=1)
         elif kind == "release":
-            self.jets.append([now, 1.6, 7.0])
-            self.flashes.append([now, 1.5])
+            self._flare(now, bright=1.5, dur=10.0, count=2)
 
     def _infall(self, k, now):
         rng = self.rng
+        h = HORIZON
         for i in range(k):
             if len(self.particles) >= MAX_PARTICLES:
                 break
+            r0 = rng.uniform(0.8, 1.0)
+            # 경로: 천천히 감겨 들어오다(u < knee) ISCO 를 넘으면 빠르게 떨어짐
+            knee = 0.8
+            u = np.linspace(0, 1, 400)
+            s1 = np.clip(u / knee, 0, 1)
+            s2 = np.clip((u - knee) / (1 - knee), 0, 1)
+            rad = np.where(u < knee, ISCO + (r0 - ISCO) * (1 - s1) ** 1.3,
+                           ISCO - (ISCO - h * 0.97) * s2 ** 1.4)
+            # 각속도는 케플러 회전처럼 안쪽일수록 빠름 (반지름^-1.5). 전체 바퀴 수를 맞춰 적분
+            w = np.maximum(rad, h) ** -1.5
+            phi = np.concatenate([[0], np.cumsum((w[1:] + w[:-1]) / 2 * np.diff(u))])
+            turns = rng.uniform(1.4, 1.9)
+            phi = phi / phi[-1] * 2 * np.pi * turns + rng.uniform(0, 2 * np.pi)
             self.particles.append(dict(
-                start=now + i * 0.5 + rng.uniform(0, 0.3),
-                dur=rng.uniform(3.6, 4.8),
-                r0=rng.uniform(0.8, 1.0),
-                phi0=rng.uniform(0, 2 * np.pi),
-                turns=rng.uniform(1.1, 1.5),
+                start=now + i * 0.55 + rng.uniform(0, 0.3),
+                dur=rng.uniform(4.6, 5.8),
+                r0=r0, u=u, rad=rad.astype(np.float32), phi=phi.astype(np.float32),
                 bright=rng.uniform(0.85, 1.15),
             ))
 
+    def _flare(self, now, bright, dur, count):
+        rng = self.rng
+        base = rng.uniform(0, 2 * np.pi)
+        for k in range(count):
+            self.spots.append(dict(
+                start=now + k * 0.8,
+                dur=dur - k * 0.8,
+                r=ISCO * rng.uniform(1.02, 1.12),
+                phi0=base + k * np.pi,          # 점이 둘이면 반대편에서 시작
+                period=rng.uniform(2.6, 3.0),   # 한 바퀴 시간 (초)
+                bright=bright,
+            ))
+
     def active(self):
-        return bool(self.particles or self.flashes or self.jets)
+        return bool(self.particles or self.spots)
 
     # ---------------- 그리기 ----------------
     def render(self, now, scale, tint):
@@ -79,8 +115,7 @@ class HoleEffects:
         self.box = None
         tint = np.asarray(tint, np.float32)
         self._draw_particles(now, scale, tint)
-        self._draw_flash(now, scale, tint)
-        self._draw_jets(now, scale, tint)
+        self._draw_spots(now, scale, tint)
         if self.box is None:
             return None
         y0, y1, x0, x1 = self.box
@@ -123,11 +158,12 @@ class HoleEffects:
         return (self.c + px * self.c - 0.5) / 2, (self.c + py * self.c - 0.5) / 2
 
     def _splat(self, i, j, sig, amp, color):
-        """빛 점 여러 개 (i, j, sig, amp 배열) 를 한 번에 더함"""
+        """빛 점 여러 개 (i, j, sig, amp 배열) 를 한 번에 더함. color: (3,) 또는 점마다 (n, 3)"""
         keep = amp > 1e-3
         if not keep.any():
             return
         i, j, sig, amp = i[keep], j[keep], sig[keep], amp[keep]
+        color = np.asarray(color, np.float32)
         pad = 3 * sig.max()
         sl = self._region(j.min() - pad, j.max() + pad + 1, i.min() - pad, i.max() + pad + 1)
         if sl is None:
@@ -136,75 +172,115 @@ class HoleEffects:
         gx = np.arange(sl[1].start, sl[1].stop, dtype=np.float32)
         wy = np.exp(-0.5 * ((gy[None, :] - j[:, None]) / sig[:, None]) ** 2) * amp[:, None]
         wx = np.exp(-0.5 * ((gx[None, :] - i[:, None]) / sig[:, None]) ** 2)
-        field = wy.T @ wx                                     # 점마다 가우스를 곱해서 더한 것
-        self.buf[sl] += field[..., None] * color
+        if color.ndim == 1:
+            self.buf[sl] += (wy.T @ wx)[..., None] * color   # 점마다 가우스를 곱해서 더한 것
+        else:
+            color = color[keep]
+            for ch in range(3):
+                self.buf[sl][..., ch] += (wy * color[:, ch:ch + 1]).T @ wx
+
+    def _points(self, rad, phi, amp, sig, color, scale, lens=0.55, lens2=0.0):
+        """원반 위 점들(반지름, 각도)을 그림. 블랙홀 뒤로 간 점은 검은 원에 가려지고,
+        대신 중력렌즈로 휜 상이 위쪽 빛 고리를 따라 넘어감.
+        lens2 > 0 이면 앞쪽에 있는 동안 검은 원 바로 아래에 생기는 가는 두 번째 상도 그림"""
+        h = HORIZON
+        x, ys = rad * np.cos(phi), rad * np.sin(phi)
+        y = ys * TILT
+        hidden = (ys < 0) & (np.hypot(x, y) < h * 1.03)
+        i, j = self._to_pixel(x, y, scale)
+        self._splat(i, j, sig, amp * ~hidden, color)
+        back = np.clip(-ys / np.maximum(rad, 1e-3) * 1.6, 0, 1)
+        if lens > 0 and back.max() > 0:
+            ri = h * 1.32 + (rad - h) * 0.3
+            ang = np.arctan2(-np.abs(np.sin(phi)), np.cos(phi))
+            li, lj = self._to_pixel(ri * np.cos(ang), ri * np.sin(ang), scale)
+            self._splat(li, lj, sig * 0.85, amp * lens * back, color)
+        front = np.clip(ys / np.maximum(rad, 1e-3) * 1.6, 0, 1)
+        if lens2 > 0 and front.max() > 0:
+            ri = h * 1.07
+            ang = np.arctan2(np.abs(np.sin(phi)), np.cos(phi))
+            li, lj = self._to_pixel(ri * np.cos(ang), ri * np.sin(ang), scale)
+            self._splat(li, lj, sig * 0.6, amp * lens2 * front, color)
+        return i, j, hidden
 
     def _draw_particles(self, now, scale, tint):
         h = HORIZON
         unit = scale * self.c / 2          # 원반 좌표 1 → 반 해상도 픽셀
         keep = []
         ks = np.arange(TRAIL, dtype=np.float32)
+        white = np.ones(3, np.float32)
         for p in self.particles:
             age = now - p["start"]
             if age < 0:
                 keep.append(p)
                 continue
             u = age / p["dur"]
-            if u >= 1:   # 지평선에 닿음 → 번쩍 (가려져 있던 동안 끝난 것은 조용히 버림)
-                if u < 1.1:
-                    self.flashes.append([now, 0.5 * p["bright"]])
+            if u >= 1:   # 지평선 앞에서 이미 다 사라짐
                 continue
             keep.append(p)
             uk = u - ks * TRAIL_STEP                          # 머리부터 꼬리까지
             uk = uk[uk >= 0]
             n = len(uk)
-            rad = h + (p["r0"] - h) * (1 - uk) ** 1.6       # 안쪽으로 떨어지며
-            phi = p["phi0"] + 2 * np.pi * p["turns"] * uk ** 1.7   # 안쪽일수록 빨리 돎
-            amp = p["bright"] * _smooth(u / 0.1) * (0.5 + 1.7 * uk ** 2) * 0.9 ** ks[:n]
-            x, ys = rad * np.cos(phi), rad * np.sin(phi)
-            y = ys * TILT
-            hidden = (ys < 0) & (np.hypot(x, y) < h * 1.03)   # 블랙홀 뒤로 돌아가면 검은 원에 가려짐
-            sig = (0.012 + 0.006 * (1 - uk)) * unit
-            heat = u ** 2                                     # 떨어질수록 뜨거워져 하얘짐
-            color = tint * (1 - heat * 0.7) + heat * 0.7
-            i, j = self._to_pixel(x, y, scale)
-            self._splat(i, j, sig, amp * ~hidden, color)
+            rad = np.interp(uk, p["u"], p["rad"])
+            phi = np.interp(uk, p["u"], p["phi"])
+            # 안쪽으로 올수록 뜨거워짐 (ISCO 에서 가장 밝음)
+            heat = np.clip((p["r0"] - rad) / (p["r0"] - ISCO), 0, 1)
+            # ISCO 안쪽: 중력 적색편이로 붉어지고 어두워짐 (지평선에서 0)
+            g = np.clip((rad - h * 0.97) / (ISCO - h * 0.97), 0, 1) ** 0.5
+            amp = (p["bright"] * _smooth(u / 0.08) * (0.6 + 1.1 * heat) * g ** 2
+                   * _doppler(phi, 0.3) * 0.9 ** ks[:n])
+            hot = tint[None, :] * (1 - 0.45 * heat[:, None]) + white * (0.45 * heat[:, None])
+            red = g[:, None] ** 2.5                           # 밝기보다 먼저 붉어지게
+            color = hot * red + REDSHIFT_TINT * (1 - red)
+            sig = (0.012 + 0.006 * np.clip((rad - h) / (p["r0"] - h), 0, 1)) * unit
+            i, j, hidden = self._points(rad, phi, amp, sig, color, scale, lens=0.75)
             if not hidden[0]:
-                self._splat(i[:1], j[:1], sig[:1] * 3.5, amp[:1] * 0.2, color)   # 머리 주변으로 번지는 빛
-            # 뒤쪽에 있는 동안 중력렌즈로 휜 상이 위쪽 빛 고리를 따라 넘어감
-            back = np.clip(-ys / np.maximum(rad, 1e-3) * 1.6, 0, 1)
-            if back.max() > 0:
-                ri = h * 1.32 + (rad - h) * 0.3
-                ang = np.arctan2(-np.abs(np.sin(phi)), np.cos(phi))
-                li, lj = self._to_pixel(ri * np.cos(ang), ri * np.sin(ang), scale)
-                self._splat(li, lj, sig * 0.85, amp * 0.55 * back, color)
+                self._splat(i[:1], j[:1], sig[:1] * 3.5, amp[:1] * 0.2, color[0])   # 머리 주변으로 번지는 빛
         self.particles = keep
 
-    def _draw_flash(self, now, scale, tint):
-        total, keep = 0.0, []
-        for f in self.flashes:
-            age = now - f[0]
+    def _draw_spots(self, now, scale, tint):
+        h = HORIZON
+        unit = scale * self.c / 2
+        keep = []
+        glow = 0.0
+        ks = np.arange(SPOT_TRAIL, dtype=np.float32)
+        for s in self.spots:
+            age = now - s["start"]
             if age < 0:
-                keep.append(f)
+                keep.append(s)
                 continue
-            if age > 3.5:
+            if age > s["dur"]:
                 continue
-            keep.append(f)
-            total += f[1] * (1 - math.exp(-age / 0.06)) * math.exp(-age / 0.7)
-        self.flashes = keep
-        if total < 0.01:
+            keep.append(s)
+            env = _smooth(age / 0.8) * min(1.0, (s["dur"] - age) / 2.0) * s["bright"]
+            phi = s["phi0"] + 2 * np.pi * age / s["period"] - ks * SPOT_ARC
+            rad = np.full(SPOT_TRAIL, s["r"], np.float32)
+            dop = _doppler(phi, 0.55)                      # 다가올 때 밝고, 멀어질 때 어두움
+            amp = env * 2.0 * dop * 0.9 ** ks
+            # 다가오는 쪽은 푸르게(청색편이), 멀어지는 쪽은 붉게(적색편이)
+            shift = np.clip(-np.cos(phi), -1, 1)[:, None]
+            base = tint * 0.45 + 0.55
+            color = np.clip(base + shift * np.array([-0.25, 0.0, 0.3], np.float32), 0.05, 1.2)
+            sig = np.full(SPOT_TRAIL, 0.018 * unit, np.float32)
+            i, j, hidden = self._points(rad, phi, amp, sig, color, scale, lens=1.3, lens2=0.9)
+            if not hidden[0]:
+                self._splat(i[:1], j[:1], sig[:1] * 4.0, amp[:1] * 0.3, color[0])
+            glow += env * float(dop[0])
+        self.spots = keep
+        if glow < 0.01:
             return
-        key = ("flash", scale)
+        # 플레어가 밝을 때 주변 빛 고리와 원반 안쪽도 은은하게 밝아짐 (도플러 깜빡임을 따라감)
+        key = ("glow", scale)
         if key not in self._geo:
             self._geo = {k: v for k, v in self._geo.items() if k[1] == scale}   # 크기가 바뀌면 예전 것은 버림
-            self._geo[key] = self._flash_shape(scale)
+            self._geo[key] = self._glow_shape(scale)
         rect, shape = self._geo[key]
         sl = self._region(*rect)
         if sl is not None:
-            self.buf[sl] += (min(total, 2.0) * 0.7) * shape[..., None] * (tint * 0.6 + 0.4)
+            self.buf[sl] += (min(glow, 2.5) * 0.35) * shape[..., None] * (tint * 0.5 + 0.5)
 
-    def _flash_shape(self, scale):
-        """번쩍임 모양: 빛 고리 + 원반 선 (원반 선 방향으로 길쭉한 칸 안, 칸 가장자리로 갈수록 0)"""
+    def _glow_shape(self, scale):
+        """플레어 주변 빛: 빛 고리 + 원반 안쪽 선 (원반 선 방향으로 길쭉한 칸 안, 칸 가장자리로 갈수록 0)"""
         h = HORIZON
         half_w, half_h = min(1.0, 1.4 * scale), min(1.0, h * 2.6 * scale)
         ci, cj = self._to_pixel(0.0, 0.0, scale)
@@ -216,58 +292,7 @@ class HoleEffects:
         x, y, r, edge, px, py = self._coords(sl, scale)
         ring = (np.exp(-((r - h * 1.12) / (h * 0.14)) ** 2)
                 + 0.3 * np.exp(-np.clip(r - h, 0, None) / (h * 0.9)) * np.clip((h * 2.3 - r) / (h * 0.9), 0, 1))
-        line = 0.8 * np.exp(-(y / 0.03) ** 2) * np.exp(-np.abs(x) / 0.55)
+        line = 0.6 * np.exp(-(y / 0.03) ** 2) * np.exp(-np.abs(x) / 0.4)
         mask = np.clip((r - h * 0.98) / (h * 0.04), 0, 1)
         win = (np.clip((half_w - np.abs(px)) / 0.15, 0, 1) * np.clip((half_h - np.abs(py)) / 0.12, 0, 1))
         return rect, ((ring + line) * mask * edge * win).astype(np.float32)
-
-    def _draw_jets(self, now, scale, tint):
-        keep = []
-        h = HORIZON
-        color = tint * 0.45 + JET_TINT * 0.55
-        color = color / color.max()
-        geo = None
-        for jet in self.jets:
-            start, s, dur = jet
-            age = now - start
-            if age < 0:
-                keep.append(jet)
-                continue
-            if age > dur:
-                continue
-            keep.append(jet)
-            if geo is None:
-                key = ("jet", scale)
-                if key not in self._geo:
-                    self._geo = {k: v for k, v in self._geo.items() if k[1] == scale}
-                    self._geo[key] = self._jet_shape(scale)
-                geo = self._geo[key]
-                if self._region(*geo[0]) is None:
-                    break
-            rect, sl, a, core, wide, env, side = geo
-            length = 1.0 * s ** 0.3 * _smooth(age / 0.9)
-            fade = min(1.0, (dur - age) / 1.8)
-            tip = np.clip((length - a) / 0.2, 0, 1)
-            knots = 0.82 + 0.18 * np.sin(a * 18 - age * 7 + side)   # 바깥으로 흘러가는 은은한 덩어리
-            field = (s * fade * 1.1) * (core * knots + wide) * tip * env
-            self.buf[sl] += field[..., None] * color + (field * core * 0.45)[..., None]   # 가운데는 하얗게
-        self.jets = keep
-
-    def _jet_shape(self, scale):
-        """제트 모양: 원반 축(살짝 기울어진 세로 방향) 주변 칸 안에서만, 칸 좌우 끝으로 갈수록 0"""
-        h = HORIZON
-        half_w = 0.32
-        ci, _ = self._to_pixel(0.0, 0.0, scale)
-        k = self.c / 2
-        rect = (0, self.G, ci - half_w * k * 2, ci + half_w * k * 2)
-        sl = (slice(0, self.G), slice(max(int(rect[2]), 0), min(int(math.ceil(rect[3])), self.G)))
-        x, y, r, edge, px, py = self._coords(sl, scale)
-        a = np.abs(y)                      # 원반 축을 따라 블랙홀에서 멀어진 거리
-        w = 0.012 + 0.05 * a               # 바깥으로 갈수록 넓어지는 원뿔
-        core = np.exp(-(x / w) ** 2)
-        win = np.clip((half_w - np.abs(px)) / 0.08, 0, 1)
-        wide = 0.25 * np.exp(-(x / (w * 3.2)) ** 2) * win
-        base = np.clip((a - h * 0.85) / 0.08, 0, 1) * np.clip((r - h * 0.98) / (h * 0.04), 0, 1)
-        side = np.where(y < 0, 0.0, 1.9).astype(np.float32)
-        f32 = lambda v: v.astype(np.float32)
-        return rect, sl, f32(a), f32(core), f32(wide), f32(base * np.exp(-a / 0.7) * edge), side

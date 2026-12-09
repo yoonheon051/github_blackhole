@@ -3,7 +3,7 @@
 - 화면 정중앙에 블랙홀이 있고, 강착원반(사건의 지평선 주변 빛 고리)이 계속 돌아갑니다.
 - 기본: 배경화면 모드. 바탕화면 아이콘 뒤, 별이 박힌 우주 배경 위에 그려집니다.
   창이 화면을 덮고 있으면(최대화·전체화면) 멈춰서 CPU를 아낍니다.
-- 깃허브 사건에 반응: 커밋을 푸시하면 빛이 빨려 들고, PR 머지·릴리스면 제트가 뿜어져 나옴.
+- 깃허브 사건에 반응: 커밋을 푸시하면 가스가 감겨 들어 사라지고, PR 머지·릴리스면 핫스팟 플레어가 돎.
   오래 쉬면 원반이 식어서 붉고 어두워지고, 연속 작업일(스트릭)이 길수록 빨리 돎 (triggers.py, effects.py)
 - --overlay 로 실행하면 예전처럼 모든 창 위에 떠 있는 시메지 모드 (클릭은 통과).
 - 끄기: Ctrl + Alt + Q  (끄면 원래 배경화면으로 돌아감)
@@ -403,7 +403,7 @@ class MonitorHole:
         self.act_bg = None
         self.version = self.hole.version
         self.last = time.perf_counter()
-        self.fx = HoleEffects(size)        # 깃허브 사건 효과 (빨려 드는 빛·번쩍임·제트)
+        self.fx = HoleEffects(size)        # 깃허브 사건 효과 (감겨 드는 가스·핫스팟 플레어)
         self.dim = self.hole.dim
 
     @property

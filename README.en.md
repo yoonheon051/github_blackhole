@@ -19,7 +19,7 @@ GitHub profile · Windows live wallpaper · Android wallpaper/widget, all from o
 
 - **Languages blend**: Languages from your recently pushed repos are mixed by share. Instead of averaging into a muddy color, each language owns a slice of the disk and they swirl together, blending at the edges.
 - **It shrinks when you rest**: Size is based on the **last 7 days** of contributions, not lifetime totals. Busy week, big hole. Quiet week, it shrinks back.
-- **It reacts to your GitHub activity** (PC wallpaper): push commits and light spirals into the hole; merge a PR or publish a release and jets fire out. Rest for days and the disk cools to a dim red; keep a streak going and it spins faster.
+- **It reacts to your GitHub activity** (PC wallpaper): push commits and gas spirals in and fades out at the horizon; merge a PR or publish a release and a hot spot flares as it orbits the inner disk. Rest for days and the disk cools to a dim red; keep a streak going and it spins faster.
 - **Seamless loop**: The spinning disk loops without a visible seam.
 - **Same hole everywhere**: Profile GIF, a Windows live wallpaper (behind your desktop icons), and Android wallpaper / lock screen / widget images, all drawn by the same rules.
 - **Just fork it**: GitHub Actions draws and refreshes it. No server, no token required.
@@ -91,10 +91,12 @@ It also reacts to what you do on GitHub. Every minute it checks the `pushed_at` 
 
 | Event | Effect |
 | --- | --- |
-| New commits by you (up to 8) | That many blobs of light spiral in along the disk, arc over the top of the ring while behind the hole, and flash when they hit the horizon |
-| PR merged | Two blobs plus jets along the disk's axis (about 4.5 s) |
-| Release published | Bigger, longer jets and a strong flash |
-| New repo | Six blobs and a flash |
+| New commits by you (up to 8) | That many blobs of gas spiral in slowly, heating up. Past the innermost stable orbit (ISCO) they plunge, then redden and fade from gravitational redshift before the horizon |
+| PR merged | A hot spot orbits the inner edge of the disk, about one lap every 3 s (about 7 s) |
+| Release published | Two brighter hot spots on opposite sides (about 10 s) |
+| New repo | Six blobs of gas |
+
+Anything behind the hole is hidden by the shadow, and its lensed image sweeps over the top of the ring instead. Hot spots flicker each lap from Doppler beaming: bright and blue on the approaching (left) side, dim and red on the receding side, like the flares seen around Sgr A*. There are no jets: real black holes do launch them, but Gargantua is a quiet, low-accretion black hole without one.
 
 From 24 hours after your last active day, the disk slowly cools until it is a dim red at 7 days; any new event heats it right back up. A streak of consecutive active days makes it spin faster, up to 1.6x at 14 days.
 
