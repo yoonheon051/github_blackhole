@@ -318,7 +318,7 @@ class RepoWatcher:
 
 class Triggers:
     def __init__(self, lang_override=None, contrib_override=None, demo=False,
-                 streak_override=None, idle_override=None):
+                 streak_override=None, idle_override=None, today_override=None):
         """lang_override: 'Kotlin' 또는 'Python:3,Kotlin:1' 처럼 지정하면 깃허브 대신 그 색을 씀
         demo: 깃허브 대신 몇 초마다 가짜 사건(커밋·머지·릴리스)을 일으킴 (효과 확인용)"""
         self.langs = parse_langs(lang_override)
@@ -333,6 +333,8 @@ class Triggers:
         self._idle_fixed = idle_override is not None
         self.target_heat = idle_to_heat(self.idle_h)
         self.target_spin = streak_to_spin(self.streak)
+        self.today_contrib = today_override if today_override is not None else 0   # 오늘 contribution 수
+        self._today_fixed = today_override is not None
         self.events = collections.deque(maxlen=50)   # 화면 쪽이 꺼내 가는 사건 [(종류, 세기)]
         self.last_event = ""
         self.demo = demo
@@ -375,9 +377,12 @@ class Triggers:
                         self.target_weights = lang_weights(langs)
                 except Exception as e:  # noqa: BLE001
                     errs.append(f"언어 확인 실패: {e}")
-            if not (self._streak_fixed and self._idle_fixed):
+            if not (self._streak_fixed and self._idle_fixed and self._today_fixed):
                 try:
-                    streak, idle = streak_and_idle(github_calendar())
+                    cal = github_calendar()
+                    streak, idle = streak_and_idle(cal)
+                    if not self._today_fixed:
+                        self.today_contrib = dict(cal).get(dt.date.today(), 0)
                     if not self._streak_fixed:
                         self.streak = streak
                         self.target_spin = streak_to_spin(streak)
@@ -420,7 +425,7 @@ class Triggers:
     def _log(self):
         line = (f"{time.strftime('%Y-%m-%d %H:%M:%S')}  언어: {describe_langs(self.langs)}  "
                 f"최근 {CONTRIB_DAYS}일 contribution: {self.contrib}  크기: {self.target_scale:.2f}  "
-                f"스트릭: {self.streak}일 (회전 x{self.target_spin:.2f})  "
+                f"오늘 contribution: {self.today_contrib}  스트릭: {self.streak}일 (회전 x{self.target_spin:.2f})  "
                 f"쉰 시간: {self.idle_h:.0f}시간 (열기 {self.target_heat:.2f})")
         if self.last_event:
             line += f"  마지막 사건: {self.last_event}"

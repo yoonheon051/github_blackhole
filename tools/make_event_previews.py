@@ -21,15 +21,15 @@ TILE_W, TILE_H = 300, 220         # 칸 하나 크기
 PAL = tg.lang_palette({"Python": 0.6, "Kotlin": 0.4})
 
 
-def still(pal, t, dim=1.0, fx=None):
+def still(pal, t, dim=1.0, fx=None, spin=0.0):
     """배경 + 블랙홀 + 효과 한 장 (TILE_W×TILE_H, RGB uint8)"""
     w, h = max(TILE_W, SIZE), max(TILE_H, SIZE)
     bg, glow = render.make_space_background(w, h, w // 2, h // 2, SIZE / 2 * render.HORIZON)
     bg = np.clip(bg + glow[..., None] * np.array(render.palette_avg(pal)[::-1], np.float32), 0, 1)
-    r = render.BlackHoleRenderer(SIZE, SCALE)
+    r = render.BlackHoleRenderer(SIZE, SCALE, spin=spin)
     B, G, R, a = r.compute(t, pal)
     x0, y0 = (w - SIZE) // 2, (h - SIZE) // 2
-    region = bg[y0:y0 + SIZE, x0:x0 + SIZE].reshape(-1, 3).copy()
+    region = r.lens(bg[y0:y0 + SIZE, x0:x0 + SIZE]).reshape(-1, 3)   # 뒤쪽 별빛 휘기
     region[r.act] = np.stack([B, G, R], 1) * dim + (1 - a)[:, None] * region[r.act]
     img = region.reshape(SIZE, SIZE, 3)[..., ::-1].copy()   # RGB
     if fx is not None:
@@ -41,9 +41,10 @@ def still(pal, t, dim=1.0, fx=None):
     return (np.clip(bg[oy:oy + TILE_H, ox:ox + TILE_W], 0, 1) * 255).astype(np.uint8)
 
 
-def play(events, until):
+def play(events, until, ambient=0):
     """사건들을 일으키고 until 초까지 30fps 로 진행한 뒤의 효과 빛"""
     e = HoleEffects(SIZE, seed=4)
+    e.set_ambient(ambient, 0.0)
     for kind, n, at in events:
         e.trigger(kind, n, at)
     tint = np.array(render.palette_avg(PAL), np.float32)
@@ -58,6 +59,8 @@ tiles = [
     ("PR 머지: 핫스팟 플레어", still(PAL, 2.4, fx=play([("merge", 1, 0.0)], 2.4))),
     ("릴리스: 더 밝은 플레어 둘", still(PAL, 1.7, fx=play([("release", 1, 0.0)], 1.7))),
     ("7일 넘게 쉼: 식은 원반", still(render.cool_palette(PAL, 0.0), 1.3, dim=render.cool_dim(0.0))),
+    ("14일 연속: 자전하는 블랙홀", still(PAL, 1.3, spin=render.SPIN_A_MAX)),
+    ("오늘 12번: 감겨 드는 오늘의 빛", still(PAL, 1.3, fx=play([], 3.0, ambient=12))),
 ]
 
 LABEL_H = 34

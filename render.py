@@ -21,6 +21,8 @@ ROLL_DEG = 0           # 블랙홀 전체 기울기 (양수: 원반 선이 오�
 DOPPLER = 0.12         # 다가오는 쪽(왼쪽)이 더 밝은 정도
 DISK_GAIN = 1.35       # 원반 밝기
 GLOW = 0.06            # 원반 둘레 은은한 번짐 세기
+LENS_A = 9.0           # 뒤쪽 별빛이 휘는 세기. 별빛 고리(아인슈타인 링) 반지름 ≈ √(2·LENS_A) (슈바르츠실트 반지름 단위)
+SPIN_A_MAX = 0.75      # 가장 오래 이어진 스트릭일 때 블랙홀 자전 빠르기 (0: 안 돎, 1: 최대)
 FLOW_PERIOD = 9.0      # 원반 무늬 두 장을 번갈아 섞는 주기 (회전 각도 기준)
 HORIZON = 0.24         # 그림자(검은 원) 반지름, 창 반지름 대비
 B_CRIT = 1.5 * math.sqrt(3)   # 그림자 반지름 (슈바르츠실트 반지름 단위)
@@ -107,20 +109,24 @@ def _photon_table():
         U[0] = 0
         dead = np.zeros(bg.size, bool)
         gone = np.zeros(bg.size, bool)
+        psi_end = np.full(bg.size, np.nan)      # 빛이 다시 무한히 멀어진 각도 (꺾인 각 = psi_end − π)
         f = lambda q: -q + 1.5 * q * q
         for k in range(1, n_psi):
             k1u, k1v = v, f(u)
             k2u, k2v = v + 0.5 * dpsi * k1v, f(u + 0.5 * dpsi * k1u)
             k3u, k3v = v + 0.5 * dpsi * k2v, f(u + 0.5 * dpsi * k2u)
             k4u, k4v = v + dpsi * k3v, f(u + dpsi * k3u)
+            u_prev = u
             u = u + dpsi / 6 * (k1u + 2 * k2u + 2 * k3u + k4u)
             v = v + dpsi / 6 * (k1v + 2 * k2v + 2 * k3v + k4v)
             dead |= u > 1.0
-            gone |= (u < 0) & ~dead
+            new = (u < 0) & ~dead & ~gone
+            psi_end[new] = (k - 1) * dpsi + dpsi * u_prev[new] / (u_prev[new] - u[new])
+            gone |= new
             u = np.where(dead, 2.0, np.where(gone, 0.0, u))
             v = np.where(dead | gone, 0.0, v)
             U[k] = u
-        _TABLE = (bg, dpsi, U)
+        _TABLE = (bg, dpsi, U, psi_end - np.pi)
     return _TABLE
 
 
@@ -164,8 +170,34 @@ def _smooth01(x):
     return x * x * (3 - 2 * x)
 
 
+def kerr_isco(a):
+    """자전 빠르기 a 인 블랙홀의 가장 안쪽 안정 궤도 (질량 M 단위, 원반과 같은 방향으로 돌 때)"""
+    z1 = 1 + (1 - a * a) ** (1 / 3) * ((1 + a) ** (1 / 3) + (1 - a) ** (1 / 3))
+    z2 = math.sqrt(3 * a * a + z1 * z1)
+    return 3 + z2 - math.sqrt((3 - z1) * (3 + z1 + 2 * z2))
+
+
+def _kerr_warp(X, Y, a, flatten=True):
+    """자전하는 블랙홀(커 블랙홀)의 그림자 모양을 흉내 내는 좌표 비틀기 (슈바르츠실트 반지름 단위)
+    원반이 다가오는 쪽(왼쪽)으로 도는 빛은 블랙홀에 더 가까이 붙을 수 있어서, 그림자가 그쪽이 납작해지고
+    반대쪽으로 치우침. 왼쪽·오른쪽 끝은 실제 커 블랙홀의 빛 궤도 충돌 변수에 맞춤. 멀리 갈수록 비틀기가 사라짐"""
+    b_pro = (6 * math.cos(math.acos(-a) / 3) - a) / 2      # 같은 방향 빛 (왼쪽 끝)
+    b_ret = (6 * math.cos(math.acos(a) / 3) + a) / 2       # 반대 방향 빛 (오른쪽 끝)
+    xc, hw = (b_ret - b_pro) / 2, (b_ret + b_pro) / 2
+    Xs = (X - xc) * (B_CRIT / hw)
+    rho = np.hypot(Xs, Y) + 1e-6
+    c, s_ = np.abs(Xs) / rho, np.abs(Y) / rho
+    if flatten:   # 그림자: 왼쪽일수록 네모에 가까운 모양 → 납작한 변
+        p = 2.0 + 3.0 * a * np.clip(-Xs / rho, 0, 1) ** 2
+        f = (c ** p + s_ ** p) ** (1 / p)
+    else:         # 원반: 부드럽게 옮기기만 (납작하게 만들면 앞쪽 원반 띠가 구불구불해짐)
+        f = 1.0
+    k = np.exp(-(np.hypot(X, Y) / (4 * B_CRIT)) ** 2)        # 블랙홀 근처에서만 비틂
+    return X + (Xs * f - X) * k, Y + (Y * f - Y) * k
+
+
 class BlackHoleRenderer:
-    def __init__(self, size, scale=1.0):
+    def __init__(self, size, scale=1.0, spin=0.0):
         """size: 그림 크기(px), scale: 블랙홀 크기 비율 (1.0 이면 그림을 꽉 채움)
 
         NASA 블랙홀 시각화처럼, 화면의 각 픽셀에서 빛을 거꾸로 쏘아 블랙홀 옆을 휘어 가는 길을 따라가고
@@ -184,13 +216,20 @@ class BlackHoleRenderer:
         x = px * cr - py * sr
         y_up = -(px * sr + py * cr)                 # 위쪽이 +
         rs = HORIZON / B_CRIT                       # 슈바르츠실트 반지름 (창 반지름 대비)
-        b = np.hypot(x, y_up) / rs
-        alpha = np.arctan2(y_up, x)
+        self.spin = float(spin)
+        X, Y = x / rs, y_up / rs
+        b_sh = np.hypot(X, Y)                       # 그림자·별빛 휘기용
+        if self.spin > 1e-3:                        # 자전하면 그림자가 한쪽으로 납작해지고 원반 안쪽 끝이 더 가까이 붙음
+            b_sh = np.hypot(*_kerr_warp(X, Y, self.spin))
+            X, Y = _kerr_warp(X, Y, self.spin, flatten=False)
+        r_in = R_IN * (kerr_isco(self.spin) / 6.0) ** 0.6
+        b = np.hypot(X, Y)
+        alpha = np.arctan2(Y, X)
         self.th = np.arctan2(-y_up, x).astype(np.float32)    # 화면 기준 각도 (고정 빛 색에 씀)
         px_b = 1.0 / (c * scale * rs)               # 한 픽셀이 b 로 얼마인지
         r_out = 1.0 / rs
 
-        bgrid, dpsi, U = _photon_table()
+        bgrid, dpsi, U, defl = _photon_table()
         n_psi, n_b = U.shape
         fb = np.interp(b, bgrid, np.arange(n_b, dtype=np.float64)).astype(np.float32)
         j0 = np.clip(fb.astype(np.int32), 0, n_b - 2)
@@ -199,7 +238,7 @@ class BlackHoleRenderer:
         si, ci = math.sin(inc), math.cos(inc)
         psi1 = np.arctan2(np.sin(alpha) * ci, si) + np.pi / 2     # 빛이 원반 면을 처음 지나는 각도 (0~π)
 
-        u_in, u_out = 1.0 / R_IN, 1.0 / r_out
+        u_in, u_out = 1.0 / r_in, 1.0 / r_out
         frame_edge = np.clip((1.0 - np.maximum(np.abs(px), np.abs(py)) * scale) / 0.08, 0, 1)
         orders = []
         for k in range(3):                         # 1번째: 바로 보이는 원반, 2·3번째: 블랙홀을 돌아온 빛
@@ -231,12 +270,12 @@ class BlackHoleRenderer:
         def prof(r, phi):
             """원반 밝기: 안쪽 끝이 밝고 바깥으로 갈수록 어두워짐. 다가오는 왼쪽이 조금 밝음"""
             fade = np.clip((r_out - r) / (r_out * 0.3), 0, 1) ** 1.2
-            return (R_IN / np.maximum(r, R_IN)) ** 0.4 * fade * (1.0 + DOPPLER * -np.cos(phi))
+            return (r_in / np.maximum(r, r_in)) ** 0.4 * fade * (1.0 + DOPPLER * -np.cos(phi))
         disk_amp = sum(w * prof(o[1], o[2]) for w, o in zip(weights, orders))
 
         # 무늬 표에서 읽을 위치 (반지름 칸은 고정, 각도 칸은 매 프레임 회전)
-        lr0, lr1 = math.log(R_IN), math.log(r_out)
-        rho = np.log(np.clip(r_d, R_IN, r_out))
+        lr0, lr1 = math.log(r_in), math.log(r_out)
+        rho = np.log(np.clip(r_d, r_in, r_out))
         ri = np.clip(((rho - lr0) / (lr1 - lr0) * (TEX_R - 1)).round(), 0, TEX_R - 1).astype(np.int32)
         gy, gx = np.gradient(rho)
         c_r = np.hypot(gx, gy) / ((lr1 - lr0) / TEX_R)
@@ -245,13 +284,13 @@ class BlackHoleRenderer:
         c_p = np.hypot(np.abs(gx), np.abs(gy)) / (2 * np.pi / TEX_P)
         lvl = np.clip(np.round(np.log2(np.maximum(np.maximum(c_r, c_p * 0.7), 1.0))), 0, TEX_LEVELS - 1)
         tex_base = (lvl.astype(np.int32) * (TEX_R * TEX_P) + ri * TEX_P)
-        omega = (R_IN / np.clip(r_d, R_IN, None)) ** 1.5      # 안쪽일수록 빨리 돎 (케플러 회전)
+        omega = (r_in / np.clip(r_d, r_in, None)) ** 1.5      # 안쪽일수록 빨리 돎 (케플러 회전)
 
         # 가는 빛 고리(photon ring): 그림자 가장자리를 감싼 아주 가는 선
-        photon = 0.6 * np.exp(-((b - B_CRIT * 1.004) / (px_b * 0.9)) ** 2) * (1 - wsum)
+        photon = 0.6 * np.exp(-((b_sh - B_CRIT * 1.004) / (px_b * 0.9)) ** 2) * (1 - wsum)
         # 그림자: 빛이 빨려 들어가는 곳. 그 바로 바깥도 살짝 어둡게
-        core = _smooth01((B_CRIT - b) / px_b + 0.5)
-        halo = 0.6 * np.clip(1 - (b - B_CRIT) / 1.2, 0, 1) ** 2 * (b > B_CRIT)
+        core = _smooth01((B_CRIT - b_sh) / px_b + 0.5)
+        halo = 0.6 * np.clip(1 - (b_sh - B_CRIT) / 1.2, 0, 1) ** 2 * (b_sh > B_CRIT)
         self.shadow = np.maximum(core, halo).astype(np.float32)
 
         # 원반 둘레의 은은한 번짐 (원반 밝기를 크게 흐린 것)
@@ -277,7 +316,26 @@ class BlackHoleRenderer:
         self.shadow_act = flat(self.shadow)[self.act]
         self.glow_act = flat(self.glow_base)[self.act]
         self.npx = size * size
+
+        # 뒤쪽 별빛이 휘는 지도: 이 픽셀에 보이는 별은 원래 어디에 있던 별인지 (배경을 칠할 때 한 번만 씀)
+        # 빛 길 표의 실제 꺾인 각을 써서, 그림자 바로 바깥에서는 별이 크게 늘어나 별빛 고리가 생김
+        dfl = np.interp(b_sh, bgrid, np.nan_to_num(defl, nan=0.0))
+        win = np.hypot(px, py) * scale                       # 그림 중심에서 거리 (가장자리 1)
+        fade = _smooth01((1.0 - win) / 0.45)                 # 그림 가장자리로 갈수록 휘지 않게 (바깥 배경과 이어짐)
+        ratio = np.where(b_sh > B_CRIT * 1.01, 1.0 - LENS_A * dfl * fade / np.maximum(b_sh, 1e-3), 1.0)
+        self.lens_x = (c + (xx - c) * ratio).astype(np.float32)
+        self.lens_y = (c + (yy - c) * ratio).astype(np.float32)
         self._static_key = None
+
+    def lens(self, img):
+        """블랙홀 영역 배경 (size, size, 3) 에 뒤쪽 별빛 휘기를 적용한 새 배열"""
+        n = self.size
+        x = np.clip(self.lens_x, 0, n - 1.001)
+        y = np.clip(self.lens_y, 0, n - 1.001)
+        x0, y0 = x.astype(np.int32), y.astype(np.int32)
+        fx, fy = (x - x0)[..., None], (y - y0)[..., None]
+        return (img[y0, x0] * (1 - fx) * (1 - fy) + img[y0, x0 + 1] * fx * (1 - fy)
+                + img[y0 + 1, x0] * (1 - fx) * fy + img[y0 + 1, x0 + 1] * fx * fy).astype(img.dtype)
 
     def _disk_tex(self, tw):
         """원반 무늬: 무늬 표를 원반 회전대로 돌려서 읽음. 안쪽이 빨리 돌아 결이 늘어나며 흐름.
@@ -428,7 +486,7 @@ def render_still(w_out, h_out, size, scale, tint, t=1.3, renderer=None, backgrou
     r = renderer or BlackHoleRenderer(size, scale)
     B, G, R, a = r.compute(t, tint)
     x0, y0 = cx - size // 2, cy - size // 2
-    region = bg[y0:y0 + size, x0:x0 + size].reshape(-1, 3).copy()
+    region = r.lens(bg[y0:y0 + size, x0:x0 + size]).reshape(-1, 3)
     region[r.act] = np.stack([B, G, R], 1) + (1 - a)[:, None] * region[r.act]
     bg[y0:y0 + size, x0:x0 + size] = region.reshape(size, size, 3)
     ox, oy = (w - w_out) // 2, (h - h_out) // 2
@@ -445,6 +503,10 @@ def render_at(w_out, h_out, size, scale, tint, center=(0.5, 0.5), t=1.3):
     r = BlackHoleRenderer(size, scale)
     B, G, R, a = r.compute(t, tint)
     x0, y0 = cx - size // 2, cy - size // 2
+    ys, xs = slice(max(y0, 0), min(y0 + size, h_out)), slice(max(x0, 0), min(x0 + size, w_out))
+    pad = np.zeros((size, size, 3), np.float32)            # 블랙홀 영역 배경 (화면 밖은 0) → 별빛 휘기
+    pad[ys.start - y0:ys.stop - y0, xs.start - x0:xs.stop - x0] = bg[ys, xs]
+    bg[ys, xs] = r.lens(pad)[ys.start - y0:ys.stop - y0, xs.start - x0:xs.stop - x0]
     full = np.zeros((size * size, 4), np.float32)          # 블랙홀 영역: B, G, R(premultiplied), alpha
     full[r.act] = np.stack([B, G, R, a], 1)
     full = full.reshape(size, size, 4)

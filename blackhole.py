@@ -24,8 +24,8 @@ import numpy as np  # noqa: E402
 import threading  # noqa: E402
 
 from effects import HoleEffects  # noqa: E402
-from render import HORIZON, BlackHoleRenderer, cool_dim, cool_palette, make_space_background, palette_avg  # noqa: E402
-from triggers import Triggers, weights_palette  # noqa: E402
+from render import HORIZON, SPIN_A_MAX, BlackHoleRenderer, cool_dim, cool_palette, make_space_background, palette_avg  # noqa: E402
+from triggers import MAX_SPIN, Triggers, weights_palette  # noqa: E402
 
 # ---------------- 설정 ----------------
 # 모양 설정(회전 속도·기울기·지평선 크기 등)은 render.py 위쪽에 있음
@@ -106,15 +106,17 @@ class HoleController:
     - 색: 매 프레임 조금씩 목표 색으로 섞음
     - 크기: 새 크기의 그림 준비(무거움)를 백그라운드에서 하고, 다 되면 바꿔 끼움 (조금씩 여러 번)
     - 회전: 스트릭에 따라 속도가 바뀜. 시간 대신 '돈 양(phase)'을 쌓아서 속도가 바뀌어도 튀지 않음
+    - 자전: 스트릭이 길수록 블랙홀 자체가 빨리 자전해서 그림자가 한쪽으로 납작해짐 (크기처럼 새 그림을 준비해 바꿈)
     - 열기: 오래 쉬면 식음. 바뀔 때 무거운 계산을 피하려고 0.02 단위로만 바꿈 (heat_q)"""
 
     STEP = 0.03   # 한 번에 바꾸는 크기
+    KERR_STEP = 0.05   # 한 번에 바꾸는 자전 빠르기
 
     def __init__(self, size, triggers):
         self.size = size
         self.triggers = triggers
         self.weights = np.array(triggers.target_weights, np.float32)   # 언어별 비중 (서서히 바뀜)
-        self.renderer = BlackHoleRenderer(size, triggers.target_scale)
+        self.renderer = BlackHoleRenderer(size, triggers.target_scale, spin=self.target_kerr)
         self.version = 0          # 그림이 바뀔 때마다 1씩 (배경화면 모드에서 영역 다시 칠할 때 씀)
         self._next = None
         self._building = False
@@ -138,14 +140,22 @@ class HoleController:
             self.version += 1
         elif not self._building:
             diff = self.triggers.target_scale - self.renderer.scale
-            if abs(diff) > 0.005:
+            dk = self.target_kerr - self.renderer.spin
+            if abs(diff) > 0.005 or abs(dk) > 0.01:
                 scale = self.renderer.scale + max(-self.STEP, min(self.STEP, diff))
+                kerr = self.renderer.spin + max(-self.KERR_STEP, min(self.KERR_STEP, dk))
                 self._building = True
-                threading.Thread(target=self._build, args=(scale,), daemon=True).start()
+                threading.Thread(target=self._build, args=(scale, kerr), daemon=True).start()
 
-    def _build(self, scale):
+    @property
+    def target_kerr(self):
+        """스트릭에 따른 블랙홀 자전 빠르기 (0 ~ SPIN_A_MAX)"""
+        k = (self.triggers.target_spin - 1.0) / max(MAX_SPIN - 1.0, 1e-6)
+        return round(SPIN_A_MAX * min(max(k, 0.0), 1.0), 3)
+
+    def _build(self, scale, kerr):
         try:
-            self._next = BlackHoleRenderer(self.size, scale)
+            self._next = BlackHoleRenderer(self.size, scale, spin=kerr)
         finally:
             self._building = False
 
@@ -176,11 +186,12 @@ class HoleController:
 def parse_overrides():
     """테스트용: 트리거 값을 직접 지정
     --lang Kotlin (또는 Python:3,Kotlin:1)  /  --contrib 40  /  --streak 10 (연속 작업일)
-    --idle 120 (마지막 활동 뒤 지난 시간)  /  --demo (몇 초마다 가짜 사건)"""
+    --idle 120 (마지막 활동 뒤 지난 시간)  /  --today 8 (오늘 contribution)  /  --demo (몇 초마다 가짜 사건)"""
     a = sys.argv
     val = lambda k, f: f(a[a.index(k) + 1]) if k in a else None
     return Triggers(val("--lang", str), val("--contrib", int), demo="--demo" in a,
-                    streak_override=val("--streak", int), idle_override=val("--idle", float)).start()
+                    streak_override=val("--streak", int), idle_override=val("--idle", float),
+                    today_override=val("--today", int)).start()
 
 
 # ---------------- 오버레이(시메지) 모드 ----------------
@@ -398,6 +409,7 @@ class MonitorHole:
         self.region = np.zeros((size * size, 3), np.uint8)      # 블랙홀 영역 (배경 + 블랙홀)
         self.region_view = self.region.reshape(size, size, 3)[self.ry, self.rx]
         self.region_bg = np.zeros((size, size, 3), np.float32)
+        self.region_bg_raw = None        # 별빛 휘기 전 배경 (그림이 바뀌면 새 그림의 휘기로 다시 계산)
         self.region_bg_u8 = None
         self.act = self.hole.renderer.act
         self.act_bg = None
@@ -417,14 +429,19 @@ class MonitorHole:
         if self.hole.version != self.version:
             self.version = self.hole.version
             self.act = self.hole.renderer.act
-            if self.region_bg_u8 is not None:   # 블랙홀 영역을 배경으로 다시 칠하고 시작
-                self.region[:] = self.region_bg_u8
-                self.act_bg = self.region_bg.reshape(-1, 3)[self.act]
-                self.paint_static()
+            if self.region_bg_raw is not None:   # 새 그림의 별빛 휘기로 배경을 다시 만들고 칠하고 시작
+                self._lens_background()
 
     def set_background(self, bg):
         """배경(색이 바뀌면 새로 칠한 것)에서 블랙홀 영역 배경을 가져옴"""
-        self.region_bg[self.ry, self.rx] = bg[self.ys, self.xs]
+        raw = np.zeros_like(self.region_bg)
+        raw[self.ry, self.rx] = bg[self.ys, self.xs]
+        self.region_bg_raw = raw
+        self._lens_background()
+
+    def _lens_background(self):
+        """블랙홀 근처 배경 별빛을 휘게 한 뒤 영역을 다시 칠함 (배경·크기·자전이 바뀔 때만)"""
+        self.region_bg = self.hole.renderer.lens(self.region_bg_raw)
         self.region_bg_u8 = (self.region_bg.reshape(-1, 3) * 255).astype(np.uint8)
         self.region[:] = self.region_bg_u8
         self.act_bg = self.region_bg.reshape(-1, 3)[self.act]
@@ -570,6 +587,8 @@ def main_wallpaper():
         for kind, n in triggers.pop_events():        # 깃허브 사건 → 모든 모니터의 블랙홀에 효과
             for h in holes:
                 h.fx.trigger(kind, n, start)
+        for h in holes:                              # 오늘 contribution 수만큼 천천히 감겨 드는 빛
+            h.fx.set_ambient(triggers.today_contrib, start)
 
         visible = [h for i, h in enumerate(holes) if i not in covered]
         if visible:

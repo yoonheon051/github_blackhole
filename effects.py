@@ -9,7 +9,9 @@
   다가오는 쪽에서는 도플러 효과로 훨씬 밝고 푸르게, 멀어지는 쪽에서는 어둡고 붉게 보여서 한 바퀴마다 깜빡임.
   블랙홀 뒤로 가면 중력렌즈로 휜 상이 위쪽 빛 고리를 따라 넘어감. 플레어가 밝을 때 주변 고리도 은은하게 밝아짐.
   우리 은하 중심 블랙홀(Sgr A*)에서 관측되는 플레어와 같은 현상. 릴리스가 더 밝고, 오래 가고, 점이 둘
-- 두 효과 모두 원반과 같은 방향(각도가 커지는 쪽)으로 돎
+- 오늘의 빛 (오늘 contribution): 오늘 contribution 수만큼 작은 빛 조각이 원반 바깥에서 1분 남짓 걸려
+  천천히 감겨 들어오고, 안쪽 끝에 닿으면 사라졌다가 다시 바깥에서 나타남. 하루 활동량이 원반 위에 쌓여 보임
+- 모든 효과는 원반과 같은 방향(각도가 커지는 쪽, 앞쪽에서는 왼쪽 → 오른쪽)으로 돎
 
 효과는 블랙홀 그림 위에 '더하는' 빛만 만듦. 반 해상도로 계산해서 2배로 키워 씀 (빛이라 흐려도 티가 안 남).
 아무 효과도 없을 때는 계산하지 않고, 있을 때도 효과가 닿는 네모 칸 안에서만 계산함.
@@ -18,7 +20,7 @@ import math
 
 import numpy as np
 
-from render import DISK_TILT as TILT, HORIZON, ROLL_DEG  # 효과는 원반 면 위를 움직임
+from render import B_CRIT, R_IN, SPIN_SPEED, DISK_TILT as TILT, HORIZON, ROLL_DEG  # 효과는 원반 면 위를 움직임
 
 ISCO = HORIZON * 1.3          # 가장 안쪽 안정 궤도 반지름. 여기서부터 곤두박질침
 REDSHIFT_TINT = np.array([1.0, 0.25, 0.08], np.float32)   # 지평선 근처에서 붉어지는 색
@@ -27,6 +29,10 @@ TRAIL = 28            # 꼬리 점 개수 (촘촘해야 구슬처럼 끊겨 보�
 TRAIL_STEP = 0.0035   # 꼬리 점 사이 간격 (경로 진행 비율)
 SPOT_TRAIL = 24       # 핫스팟 꼬리 점 개수
 SPOT_ARC = 0.05       # 핫스팟 꼬리 점 사이 각도 (라디안). 빨리 돌아서 짧은 호처럼 번져 보임
+AMBIENT_MAX = 24      # 오늘의 빛 최대 개수
+AMBIENT_DUR = (55.0, 85.0)   # 바깥에서 안쪽 끝까지 감겨 드는 데 걸리는 시간 (초)
+AMBIENT_TRAIL = 8
+DISK_IN = R_IN * HORIZON / B_CRIT   # 원반 안쪽 끝 (그림 좌표). 원반 무늬와 같은 빠르기로 돌게 기준으로 씀
 
 
 def _smooth(x):
@@ -51,7 +57,8 @@ class HoleEffects:
         self.buf = np.zeros((self.G, self.G, 3), np.float32)
         self.box = None                    # 이번 프레임에 빛을 더한 칸 [y0, y1, x0, x1] (반 해상도)
         self.rng = np.random.default_rng(seed)
-        self.particles, self.spots = [], []
+        self.particles, self.spots, self.ambient = [], [], []
+        self._amb_last = None
         self._geo = {}                     # 크기(scale)마다 한 번만 계산하는 효과 모양
 
     # ---------------- 사건 → 효과 ----------------
@@ -104,8 +111,22 @@ class HoleEffects:
                 bright=bright,
             ))
 
+    def set_ambient(self, n, now):
+        """오늘의 빛 개수를 n 개로 맞춤 (새로 생기는 것은 경로 아무 데서나 시작해서 한꺼번에 몰리지 않음)"""
+        n = max(0, min(int(n), AMBIENT_MAX))
+        while len(self.ambient) > n:
+            self.ambient.pop()
+        while len(self.ambient) < n:
+            self.ambient.append(self._new_ambient(now, fresh=False))
+
+    def _new_ambient(self, now, fresh=True):
+        rng = self.rng
+        dur = rng.uniform(*AMBIENT_DUR)
+        return dict(start=now - (0.0 if fresh else rng.uniform(0, dur)), dur=dur,
+                    r0=rng.uniform(0.75, 0.98), phi=rng.uniform(0, 2 * np.pi), bright=rng.uniform(0.7, 1.2))
+
     def active(self):
-        return bool(self.particles or self.spots)
+        return bool(self.particles or self.spots or self.ambient)
 
     # ---------------- 그리기 ----------------
     def render(self, now, scale, tint):
@@ -114,6 +135,7 @@ class HoleEffects:
             return None
         self.box = None
         tint = np.asarray(tint, np.float32)
+        self._draw_ambient(now, scale, tint)
         self._draw_particles(now, scale, tint)
         self._draw_spots(now, scale, tint)
         if self.box is None:
@@ -184,7 +206,7 @@ class HoleEffects:
         대신 중력렌즈로 휜 상이 위쪽 빛 고리를 따라 넘어감.
         lens2 > 0 이면 앞쪽에 있는 동안 검은 원 바로 아래에 생기는 가는 두 번째 상도 그림"""
         h = HORIZON
-        x, ys = rad * np.cos(phi), rad * np.sin(phi)
+        x, ys = rad * np.cos(phi), -rad * np.sin(phi)      # 원반 앞쪽은 φ = −90° (render.py 와 같음)
         y = ys * TILT
         hidden = (ys < 0) & (np.hypot(x, y) < h * 1.03)
         i, j = self._to_pixel(x, y, scale)
@@ -202,6 +224,34 @@ class HoleEffects:
             li, lj = self._to_pixel(ri * np.cos(ang), ri * np.sin(ang), scale)
             self._splat(li, lj, sig * 0.6, amp * lens2 * front, color)
         return i, j, hidden
+
+    def _draw_ambient(self, now, scale, tint):
+        """오늘의 빛: 원반 무늬처럼 케플러 회전(안쪽이 빠름)하며 천천히 안쪽으로 감겨 듦"""
+        dt = 0.0 if self._amb_last is None else min(now - self._amb_last, 0.5)
+        self._amb_last = now
+        if not self.ambient:
+            return
+        unit = scale * self.c / 2
+        ks = np.arange(AMBIENT_TRAIL, dtype=np.float32)
+        rads, phis, amps, cols = [], [], [], []
+        for k, p in enumerate(self.ambient):
+            u = (now - p["start"]) / p["dur"]
+            if u >= 1:                                    # 안쪽 끝에 닿음 → 바깥에서 새로
+                p = self.ambient[k] = self._new_ambient(now)
+                u = 0.0
+            rad = ISCO + (p["r0"] - ISCO) * (1 - u) ** 1.2
+            w = SPIN_SPEED * (DISK_IN / rad) ** 1.5       # 각속도 (라디안/초)
+            p["phi"] += w * dt
+            env = _smooth(u / 0.06) * _smooth((1 - u) / 0.08)
+            heat = 1 - (rad - ISCO) / max(p["r0"] - ISCO, 1e-3)
+            phi = p["phi"] - ks * w * 0.12                 # 꼬리: 조금 전 위치들
+            rads.append(np.full(AMBIENT_TRAIL, rad, np.float32))
+            phis.append(phi.astype(np.float32))
+            amps.append((0.45 * p["bright"] * env * (0.6 + 0.8 * heat) * _doppler(phi, 0.3) * 0.8 ** ks).astype(np.float32))
+            cols.append(np.tile(tint * (0.75 - 0.25 * heat) + (0.25 + 0.25 * heat), (AMBIENT_TRAIL, 1)))
+        rad, phi, amp = np.concatenate(rads), np.concatenate(phis), np.concatenate(amps)
+        sig = np.full(rad.size, 0.009 * unit, np.float32)
+        self._points(rad, phi, amp, sig, np.concatenate(cols).astype(np.float32), scale, lens=0.6)
 
     def _draw_particles(self, now, scale, tint):
         h = HORIZON

@@ -19,7 +19,7 @@ GitHub profile · Windows live wallpaper · Android wallpaper/widget, all from o
 
 - **Languages blend**: Languages from your recently pushed repos are mixed by share. Instead of averaging into a muddy color, each language owns a slice of the disk and they swirl together, blending at the edges.
 - **It shrinks when you rest**: Size is based on the **last 7 days** of contributions, not lifetime totals. Busy week, big hole. Quiet week, it shrinks back.
-- **It reacts to your GitHub activity** (PC wallpaper): push commits and gas spirals in and fades out at the horizon; merge a PR or publish a release and a hot spot flares as it orbits the inner disk. Rest for days and the disk cools to a dim red; keep a streak going and it spins faster.
+- **It reacts to your GitHub activity** (PC wallpaper): push commits and gas spirals in and fades out at the horizon; merge a PR or publish a release and a hot spot flares as it orbits the inner disk. Rest for days and the disk cools to a dim red; keep a streak going and it spins faster, and the hole itself starts spinning (its shadow flattens on one side, like a Kerr black hole). Today's contributions drift in as small specks of light, and background stars bend around the hole.
 - **Seamless loop**: The spinning disk loops without a visible seam.
 - **Same hole everywhere**: Profile GIF, a Windows live wallpaper (behind your desktop icons), and Android wallpaper / lock screen / widget images, all drawn by the same rules.
 - **Just fork it**: GitHub Actions draws and refreshes it. No server, no token required.
@@ -98,7 +98,7 @@ It also reacts to what you do on GitHub. Every minute it checks the `pushed_at` 
 
 Anything behind the hole is hidden by the shadow, and its lensed image sweeps over the top of the ring instead. Hot spots flicker each lap from Doppler beaming: bright and blue on the approaching (left) side, dim and red on the receding side, like the flares seen around Sgr A*. There are no jets: real black holes do launch them, but Gargantua is a quiet, low-accretion black hole without one.
 
-From 24 hours after your last active day, the disk slowly cools until it is a dim red at 7 days; any new event heats it right back up. A streak of consecutive active days makes it spin faster, up to 1.6x at 14 days.
+From 24 hours after your last active day, the disk slowly cools until it is a dim red at 7 days; any new event heats it right back up. A streak of consecutive active days makes it spin faster, up to 1.6x at 14 days, and spins up the hole itself (spin 0.75 at 14 days): the shadow shifts right and flattens on the approaching side, and the disk's inner edge moves closer. The shadow's edges match a real Kerr black hole; its shape in between is approximated. Each of today's contributions (up to 24) adds a speck of light that spirals in from the outer disk over about a minute, then reappears outside. Background starlight is lensed with the same light paths as the disk, stretching nearby stars into arcs and forming an Einstein ring.
 
 ```powershell
 python -m pip install --target _lib numpy   # Python 3.13
@@ -106,7 +106,7 @@ gh auth login                                # private repos/contributions count
 run_blackhole.bat
 ```
 
-Test options: `pythonw blackhole.py --lang Python:3,Kotlin:2 --contrib 40`, `--demo` (fake commits, merges and releases every few seconds), `--streak 10`, `--idle 168` (fully cooled), `--overlay` (floats above all windows, click-through), `--bench`.
+Test options: `pythonw blackhole.py --lang Python:3,Kotlin:2 --contrib 40`, `--demo` (fake commits, merges and releases every few seconds), `--streak 10`, `--today 8`, `--idle 168` (fully cooled), `--overlay` (floats above all windows, click-through), `--bench`.
 
 ## Local preview
 
