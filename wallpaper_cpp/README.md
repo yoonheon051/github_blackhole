@@ -189,7 +189,7 @@ python wallpaper_cpp\tests\compare_python.py --out $env:TEMP\bh_cmp --lang "Type
 
 `src/gles/` 는 D3D11 렌더러와 HLSL 셰이더를 GLES 3.0 / GLSL ES 3.00 으로 옮긴 것. 물리(`src/physics`)·장면(`src/scene`)은 그대로 씀.
 [Android 라이브 배경화면](../android/)이 이걸 NDK 로 빌드하고, `linux/` 는 같은 렌더러를 EGL(화면 없이)로 돌림
-(`blackhole_linux`: GNOME 정지 배경·Hanabi 영상, `blackhole_gles_snapshot`: Python 판과 비교용).
+(`blackhole_linux`: GNOME 정지 배경·Hanabi 영상, `blackhole_profile_frames`: 프로필 GIF 프레임(`tools/make_profile.py`가 씀), `blackhole_gles_snapshot`: Python 판과 비교용).
 
 - `gles_renderer.*`: 배경 → 블랙홀 → 효과 빛 점을 매 프레임 그림판 전체에 그림. GL 은 왼쪽 아래가 원점이라 셰이더가 `uCanvasH` 로 뒤집어서 D3D 판과 같은 좌표로 계산
 - `live_scene.*`: `main.cpp` 렌더 루프의 플랫폼과 무관한 부분 (상태 → HoleController → 다시 굽기(워커 스레드) → 효과 → 그리기). 첫 그림도 워커에서 굽고(GL 스레드는 기다리지 않음), 굽기는 취소할 수 있음. 마지막으로 구운 그림 한 장과 원반 무늬는 프로세스에 남겨 두어 같은 크기 장면을 다시 만들 때 굽지 않음

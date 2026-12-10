@@ -59,6 +59,9 @@ jobs:
           build_linux/blackhole_gles_snapshot --snapshot out/snapshot.bmp
           build_linux/blackhole_linux --video --out out/loop.webm --size 320x180 --seconds 1 --fps 6 $fixed
           test -s out/snapshot.bmp && test -s out/loop.webm
+          BLACKHOLE_PROFILE_FRAMES=build_linux/blackhole_profile_frames python tools/make_profile.py \
+            --renderer cpp --lang Python:3,Kotlin:1 --contrib 12 --fps 6 --seconds 1 --no-phone --out out/profile.gif
+          test -s out/profile.gif
           ls -la out
 
       - name: Python 문법 확인

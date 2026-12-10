@@ -2,6 +2,7 @@
 # - 색: 최근 7일 동안 내가 contribution 을 남긴 저장소의 주 언어, 크기: 최근 7일 contribution 수
 # - 저장소 Settings → Secrets 에 BLACKHOLE_TOKEN(PAT)을 넣으면 비공개 저장소·contribution 까지 반영.
 #   없으면 기본 토큰으로 공개 정보만 봄
+# - GIF 프레임은 C++ 판(GLES, 안드로이드·리눅스 판과 같은 셰이더)으로 그림. 빌드가 실패하면 Python 판으로 그림
 name: profile blackhole
 
 on:
@@ -10,7 +11,8 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["render.py", "triggers.py", "tools/make_profile.py", "requirements.txt", ".github/workflows/profile.yml"]
+    paths: ["render.py", "triggers.py", "tools/make_profile.py", "requirements.txt", ".github/workflows/profile.yml",
+            "wallpaper_cpp/src/**", "wallpaper_cpp/linux/**"]
 
 permissions:
   contents: write
@@ -30,6 +32,16 @@ jobs:
           python-version: "3.13"
 
       - run: pip install -r requirements.txt
+
+      # GIF 프레임을 그릴 C++ 판. GPU 가 없어도 Mesa llvmpipe 로 돎. 실패해도 make_profile.py 가 Python 판으로 그림
+      - name: C++ 프레임 프로그램 빌드
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cmake ninja-build g++ libegl-dev libgles-dev libegl-mesa0 \
+            libcurl4-openssl-dev zlib1g-dev
+          cmake -S wallpaper_cpp/linux -B build_linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build_linux --target blackhole_profile_frames
 
       - name: GIF 만들기
         env:

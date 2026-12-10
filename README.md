@@ -203,6 +203,7 @@ python tools/make_profile.py --lang Python:3,Kotlin:2 --contrib 40 --out dist/bl
 | `--fps`, `--seconds` | 12, 5 | 프레임 수, 반복 길이 |
 | `--phone-size` | 1080x2400 | 폰 배경화면 크기. 폰 해상도에 맞추려면 워크플로에서 바꾼다 |
 | `--no-phone` | - | 폰 이미지는 만들지 않음 |
+| `--renderer` | auto | GIF 프레임을 그릴 판. `auto`: C++ 판(`build_linux/blackhole_profile_frames` 또는 환경 변수 `BLACKHOLE_PROFILE_FRAMES`)이 있으면 쓰고 없거나 실패하면 Python 판, `cpp`·`python`: 그 판만 |
 
 GIF 옆에 `status.json`(언어별 비중, 7일 contribution, 크기, 스트릭, 쉰 시간, 오늘 contribution, 갱신 시각)과 폰 이미지(`phone/`)도 같이 올라간다.
 
@@ -280,10 +281,10 @@ KWGT는 웹 이미지·데이터를 자체 주기로 다시 받아 온다. 바�
 | `render.py` | 블랙홀·우주 배경 그리기 (numpy만 씀. 프로필 GIF·폰 이미지·리눅스 배경이 쓰고, C++ 판의 기준이 됨) |
 | `triggers.py` | 깃허브 언어 → 색, 최근 7일 contribution → 크기, 새 커밋·PR 머지·릴리스 감지, 스트릭·쉰 시간 |
 | `effects.py` | 사건 효과 (감겨 드는 가스, 핫스팟 플레어). README 이미지와 C++ 판 비교 시험의 기준 |
-| `tools/make_profile.py` | 프로필용 움직이는 GIF, 폰 배경화면·위젯 이미지 생성 |
+| `tools/make_profile.py` | 프로필용 움직이는 GIF, 폰 배경화면·위젯 이미지 생성 (GIF 프레임은 C++ 판 `blackhole_profile_frames`가 있으면 그것으로, 없으면 Python 판으로) |
 | `tools/make_previews.py` | README 미리보기 이미지 생성 |
 | `tools/make_event_previews.py` | README 사건 효과 이미지(`docs/gallery/events.png`) 생성 |
-| `.github/workflows/profile.yml` | 6시간마다 프로필 GIF와 폰 이미지를 다시 만들어 `output` 브랜치에 올림 |
+| `.github/workflows/profile.yml` | 6시간마다 프로필 GIF와 폰 이미지를 다시 만들어 `output` 브랜치에 올림. GIF 프레임용 C++ 판을 먼저 빌드함 (실패하면 Python 판) |
 | `.github/workflows/wallpaper_exe.yml` | `wallpaper_cpp/`가 바뀌면 `blackhole.exe`를 빌드해 [`wallpaper` 릴리스](../../releases/tag/wallpaper)에 올림 |
 | `.github/workflows/ci.yml` | PR마다 리눅스·Windows·Android 빌드, C++ 판이 Python 판과 같은 값을 내는지 수치 비교(`wallpaper_cpp/tests/check_parity.py`), Android 엔진 시험 |
 | `requirements.txt` | Python 판이 쓰는 패키지 (numpy, Pillow) |
