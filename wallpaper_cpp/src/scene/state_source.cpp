@@ -6,8 +6,9 @@
 
 namespace bh {
 
-std::optional<GithubState> ReadStateFile(const std::wstring& path) {
-    const auto v = json::ParseFile(path);
+namespace {
+
+std::optional<GithubState> FromValue(const std::optional<json::Value>& v) {
     if (!v || v->type != json::Value::Type::Object) return std::nullopt;
     GithubState s;
     if (const json::Value* langs = v->Get("langs"); langs && langs->type == json::Value::Type::Object) {
@@ -33,5 +34,13 @@ std::optional<GithubState> ReadStateFile(const std::wstring& path) {
     }
     return s;
 }
+
+}  // namespace
+
+std::optional<GithubState> StateFromJson(const std::string& text) { return FromValue(json::Parse(text)); }
+
+#ifdef _WIN32
+std::optional<GithubState> ReadStateFile(const std::wstring& path) { return FromValue(json::ParseFile(path)); }
+#endif
 
 }  // namespace bh

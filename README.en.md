@@ -78,11 +78,21 @@ That's it.
 | `blackhole.gif` | 840×300, ~1 MB | Profile README |
 | `phone/wallpaper.png` | 1080×2400 | Android home / lock screen (hole placed low to avoid the clock) |
 | `phone/widget.png`, `phone/widget_wide.png` | 800×800, 1200×560 | Widgets (with language and contribution caption) |
-| `status.json` | - | Current languages, 7-day contributions, size, update time |
+| `status.json` | - | Current languages, 7-day contributions, size, streak, idle hours, today's contributions, update time |
 
 URL pattern: `https://raw.githubusercontent.com/<you>/github_blackhole/output/<file>`
 
 On Android, apps like **MacroDroid** or **Tasker** can download the wallpaper periodically and set it, and **KWGT** can show the widget image or read `status.json`. See [section 5 of the Korean README](README.md#5-폰-배경화면위젯-android) for step-by-step setup.
+
+### Android live wallpaper (C++)
+
+[`android/`](android/) is a live wallpaper app that draws the **moving** black hole on the home and lock screens. It builds the same physics and scene code as the Windows C++ wallpaper (`wallpaper_cpp/src`) with the NDK, with the shaders ported to OpenGL ES 3.0.
+
+- The disk spins; size, language colors, spin and cooling follow the same rules as the PC wallpaper.
+- It fetches `status.json` every 30 minutes (no token). If contributions went up, a commit light effect plays.
+- Renders at 60% of the screen resolution and upscales; pauses when hidden; 15 fps with no effects in battery saver.
+
+Build: open the `android/` folder in Android Studio, install NDK 27.2 and CMake 3.22.1, and run. Enter your GitHub username in the app and tap **Set as wallpaper**. Details and verification results: [android/README.md](android/README.md) (Korean).
 
 ## Windows live wallpaper
 

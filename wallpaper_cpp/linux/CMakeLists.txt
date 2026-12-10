@@ -1,0 +1,48 @@
+# 블랙홀 - 리눅스용 C++ (OpenGL ES 3 / EGL)
+#   blackhole_gles_snapshot : GLES 렌더러 확인용 스냅숏 (Python 판과 비교, tests/compare_*.py --exe)
+# Android 라이브 배경화면(android/)과 같은 GLES 렌더러(src/gles)·셰이더를 씀
+#
+#   sudo apt install cmake g++ libegl-dev libgles-dev libegl-mesa0
+#   cmake -S wallpaper_cpp/linux -B build_linux -DCMAKE_BUILD_TYPE=Release && cmake --build build_linux -j
+cmake_minimum_required(VERSION 3.21)
+project(blackhole_linux LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
+
+set(BH_SRC ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+include(${BH_SRC}/gles/shaders.cmake)
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(EGL REQUIRED IMPORTED_TARGET egl)
+pkg_check_modules(GLES REQUIRED IMPORTED_TARGET glesv2)
+find_package(Threads REQUIRED)
+
+# Windows 판과 같이 쓰는 코드 (플랫폼과 무관) + GLES 렌더러
+add_library(bh_core STATIC
+    ${BH_SRC}/physics/blackhole_model.cpp
+    ${BH_SRC}/physics/fft.cpp
+    ${BH_SRC}/scene/palette.cpp
+    ${BH_SRC}/scene/background.cpp
+    ${BH_SRC}/scene/effects.cpp
+    ${BH_SRC}/scene/hole_controller.cpp
+    ${BH_SRC}/scene/state_source.cpp
+    ${BH_SRC}/common/json.cpp
+    ${BH_SRC}/gles/gles_renderer.cpp
+    ${BH_SRC}/gles/live_scene.cpp
+)
+target_include_directories(bh_core PUBLIC ${BH_SRC})
+target_link_libraries(bh_core PUBLIC PkgConfig::GLES Threads::Threads)
+target_compile_options(bh_core PRIVATE -Wall -Wextra)
+bh_embed_shaders(bh_core)
+
+add_executable(blackhole_gles_snapshot
+    src/snapshot_main.cpp
+    src/egl_offscreen.cpp
+    src/image_io.cpp
+)
+target_link_libraries(blackhole_gles_snapshot PRIVATE bh_core PkgConfig::EGL)
+target_compile_options(blackhole_gles_snapshot PRIVATE -Wall -Wextra)

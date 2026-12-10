@@ -33,6 +33,8 @@ struct Value {
 
 // 실패하면 빈 값
 std::optional<Value> Parse(const std::string& text);
+#ifdef _WIN32
 std::optional<Value> ParseFile(const std::wstring& path);
+#endif
 
 }  // namespace bh::json

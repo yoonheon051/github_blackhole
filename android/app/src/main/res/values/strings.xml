@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">블랙홀 배경화면</string>
+    <string name="wallpaper_description">최근 7일 깃허브 contribution 으로 자라고, 쓰는 언어 색으로 빛나는 블랙홀</string>
+    <!-- 설정에 아무것도 넣지 않았을 때 쓰는 깃허브 아이디 (포크했다면 본인 아이디로) -->
+    <string name="default_login" translatable="false">yoonheon051</string>
+    <string name="settings_intro">깃허브 저장소의 Actions 가 6시간마다 만드는 status.json 을 받아서 블랙홀 모양을 정해요. 토큰은 필요 없어요.</string>
+    <string name="label_login">깃허브 아이디 (github_blackhole 저장소를 포크한 계정)</string>
+    <string name="button_refresh">지금 받기</string>
+    <string name="label_quality">화질 (낮을수록 배터리를 덜 씀)</string>
+    <string name="quality_light">가볍게</string>
+    <string name="quality_normal">보통</string>
+    <string name="quality_sharp">선명하게</string>
+    <string name="label_smooth">부드럽게 (초당 30번, 끄면 20번)</string>
+    <string name="label_effects">커밋·머지·릴리스 빛 효과</string>
+    <string name="label_position">블랙홀 높이</string>
+    <string name="button_apply">배경화면으로 설정</string>
+    <string name="status_fetching">받는 중…</string>
+    <string name="status_none">아직 받은 값이 없어요</string>
+    <string name="status_line">언어 %1$s · 최근 7일 %2$d · 연속 %3$d일 · %4$s 기준</string>
+</resources>

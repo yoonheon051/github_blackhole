@@ -1,0 +1,28 @@
+#pragma once
+// 깃허브 상태 (블랙홀 모양을 정하는 값). Windows·리눅스·Android 가 같이 씀
+#include <string>
+#include <vector>
+
+#include "scene/palette.h"
+
+namespace bh {
+
+struct GithubEvent {
+    long long seq = 0;      // 계속 늘어나는 번호 (이미 본 사건을 다시 처리하지 않게)
+    std::string kind;       // commit / merge / release
+    int n = 1;              // 몇 개
+};
+
+struct GithubState {
+    LangShares langs;
+    int contrib = 0;        // 최근 7일 contribution
+    int streak = 0;         // 연속 작업 일수
+    float idleH = 0;        // 마지막 활동 뒤 지난 시간 (시간)
+    int today = 0;          // 오늘 contribution
+    std::vector<GithubEvent> events;
+    std::string error;
+    std::string date;       // state.json 을 저장한 날 (오늘 contribution 이 오늘 것인지 볼 때)
+    double savedAt = 0;     // 저장한 시각 (유닉스 초, state.json 의 saved_at)
+};
+
+}  // namespace bh

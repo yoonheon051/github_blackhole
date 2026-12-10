@@ -183,6 +183,35 @@ python wallpaper_cpp\tests\compare_python.py --out $env:TEMP\bh_cmp --lang "Type
   (가운데 한 번만 계산). 같은 느린 상태에서 252% → 135%, 빛 계산을 아예 빼도 116% 라서 빛이 더하는 몫은 약 20%포인트.
   위 표의 55% 는 3단계 때(PC 가 빠른 상태) 값
 
+## OpenGL ES 3.0 판 (Android·리눅스가 같이 씀)
+
+`src/gles/` 는 D3D11 렌더러와 HLSL 셰이더를 GLES 3.0 / GLSL ES 3.00 으로 옮긴 것. 물리(`src/physics`)·장면(`src/scene`)은 그대로 씀.
+[Android 라이브 배경화면](../android/)이 이걸 NDK 로 빌드하고, `linux/` 는 같은 렌더러를 EGL(화면 없이)로 돌림.
+
+- `gles_renderer.*`: 배경 → 블랙홀 → 효과 빛 점을 매 프레임 그림판 전체에 그림. GL 은 왼쪽 아래가 원점이라 셰이더가 `uCanvasH` 로 뒤집어서 D3D 판과 같은 좌표로 계산
+- `live_scene.*`: `main.cpp` 렌더 루프의 플랫폼과 무관한 부분 (상태 → HoleController → 다시 굽기(워커 스레드) → 효과 → 그리기)
+- `shaders/*.glsl|vert|frag` 는 빌드할 때 `gles_shaders.h` 로 들어감 (`shaders.cmake`)
+
+리눅스에서 Python 판과 비교 (Mesa llvmpipe, 우분투 24.04):
+
+```bash
+sudo apt install cmake ninja-build g++ libegl-dev libgles-dev libegl-mesa0
+cmake -S wallpaper_cpp/linux -B build_linux -G Ninja && cmake --build build_linux
+python3 wallpaper_cpp/tests/compare_python.py --exe build_linux/blackhole_gles_snapshot --out /tmp/bh_cmp
+python3 wallpaper_cpp/tests/compare_effects.py --exe build_linux/blackhole_gles_snapshot --out /tmp/bh_fx
+```
+
+| 조건 | D3D11 | GLES 3.0 |
+|---|---|---|
+| Python 85%·Kotlin 15%, contribution 39, 스트릭 105일, 864px | 57.2 dB | 57.4 dB |
+| TypeScript·Rust·Shell, contribution 5, 120시간 쉼, 600px | 59.5 dB | 59.8 dB |
+| Go, contribution 70, 스트릭 6일, 30시간 쉼, 1080px | 56.7 dB | 56.8 dB |
+| 커밋 3개, 3.6초 뒤 | 49.9 dB | 49.9 dB |
+| PR 머지, 2.4초 뒤 | 48.9 dB | 48.9 dB |
+| 릴리스, 1.7초 뒤 | 45.1 dB | 45.1 dB |
+| 오늘 12개, 3초 뒤 | 52.1 dB | 52.2 dB |
+| 효과 모두 + 60시간 쉼 | 44.7 dB | 44.9 dB |
+
 ## 구조
 
 ```
@@ -205,13 +234,19 @@ src/
 │  ├─ gpu.*                    D3D11 장치(내장 GPU 우선 → WARP), 스왑체인, Present1, 오프스크린
 │  ├─ renderer.*               굽기 결과 업로드, 배경·블랙홀 그리기, 바뀐 곳 계산
 │  └─ shaders/                 fullscreen / background / hole / fx(사건 효과 빛 점) (HLSL)
+├─ gles/                       OpenGL ES 3.0 판 (Android·리눅스)
+│  ├─ gles_renderer.*          renderer.* 를 GLES 로
+│  ├─ live_scene.*             상태 → 부드럽게 → 다시 굽기 → 효과 → 그리기
+│  └─ shaders/                 hlsl 을 GLSL ES 3.00 으로
 └─ scene/
+   ├─ github_state.h           깃허브 상태 구조체 (Windows·리눅스·Android 공용)
    ├─ palette.*                언어 색·크기·열기·회전 (triggers.py 에서 옮김), state.json 읽기
    ├─ background.*             우주 배경 (render.py make_space_background, 언어 색 빛은 셰이더)
-   ├─ state_source.*           깃허브 상태 구조체, state.json 읽기
+   ├─ state_source.*           상태 JSON 읽기 (state.json, Android 는 문자열로)
    ├─ hole_controller.*        목표로 부드럽게 바꾸기, 다시 구울 값 정하기 (blackhole.py HoleController)
    ├─ effects.*                사건 효과 → 빛 점 목록 (effects.py HoleEffects)
    └─ quality.*                품질 단계
+linux/                         리눅스 빌드 (GLES 스냅숏 도구)
 tests/compare_python.py        Python 판과 픽셀 비교
 tests/compare_effects.py       사건 효과를 Python 판과 픽셀 비교 (같은 난수로)
 tests/compare_triggers.py      깃허브 값을 Python 판과 비교
