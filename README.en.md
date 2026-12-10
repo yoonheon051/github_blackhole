@@ -22,6 +22,7 @@ GitHub profile · Windows live wallpaper · Android wallpaper/widget, all from o
 - **It reacts to your GitHub activity** (PC wallpaper): push commits and gas spirals in and fades out at the horizon; merge a PR or publish a release and a hot spot flares as it orbits the inner disk. Rest for days and the disk cools to a dim red; keep a streak going and it spins faster, and the hole itself starts spinning (its shadow flattens on one side, like a Kerr black hole). Today's contributions drift in as small specks of light, and background stars bend around the hole.
 - **Seamless loop**: The spinning disk loops without a visible seam.
 - **Same hole everywhere**: Profile GIF, a Windows live wallpaper (behind your desktop icons), and Android wallpaper / lock screen / widget images, all drawn by the same rules.
+- **Light on your PC**: The Windows wallpaper is C++ / Direct3D 11 and draws on the integrated GPU. **One exe (about 800 KB), no Python, about 2–3% of one CPU core.**
 - **Just fork it**: GitHub Actions draws and refreshes it. No server, no token required.
 
 ### By language mix
