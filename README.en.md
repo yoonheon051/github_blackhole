@@ -131,4 +131,5 @@ python tools/make_profile.py --login <you> --out dist/blackhole.gif   # real dat
 - Activity effects, cooling and spin speed are wallpaper-only; the profile GIF and phone images don't have them. Effects show up to a minute after you push.
 - Contributions follow GitHub's own counting rules (e.g. commits outside the default branch or in forks may not count).
 - The GIF uses 256 colors, so soft glows may show slight banding. GitHub's image cache can delay updates by a few minutes.
+- The wallpaper only stops on `Ctrl + Alt + Q`. If Explorer or a Windows update recreates the desktop window, monitors or resolution change, or drawing throws an error, it reattaches a few seconds later (it gives up after 5 errors within 10 minutes). Every restart, with the error if there was one, is logged to `%LOCALAPPDATA%\github_blackhole\blackhole.log`.
 - GitHub disables scheduled workflows in public repos after 60 days without activity. If you get the email, re-enable it in the Actions tab.
