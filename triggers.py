@@ -42,6 +42,9 @@ COOL_FULL_H = 24 * 7          # 이 시간이 지나면 완전히 식음
 STREAK_FULL = 14              # 스트릭이 이 날 수에 닿으면 가장 빨리 돎
 MAX_SPIN = 1.6                # 가장 빠를 때 회전 속도 배율
 STATUS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "status.txt")
+# 마지막으로 확인한 깃허브 값. 다음에 켤 때 이 값으로 바로 시작해서, 작은 기본 블랙홀에서 커지는 과정을 건너뜀
+STATE_FILE = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".cache"),
+                          "github_blackhole", "state.json")
 
 # 깃허브(linguist) 언어 색
 LANG_COLORS = {
@@ -321,25 +324,49 @@ class Triggers:
                  streak_override=None, idle_override=None, today_override=None):
         """lang_override: 'Kotlin' 또는 'Python:3,Kotlin:1' 처럼 지정하면 깃허브 대신 그 색을 씀
         demo: 깃허브 대신 몇 초마다 가짜 사건(커밋·머지·릴리스)을 일으킴 (효과 확인용)"""
-        self.langs = parse_langs(lang_override)
-        self.contrib = contrib_override if contrib_override is not None else 0
+        saved = self._load_state()
+        self.langs = parse_langs(lang_override) if lang_override is not None else saved.get("langs", {})
+        self.contrib = contrib_override if contrib_override is not None else saved.get("contrib", 0)
         self.target_weights = lang_weights(self.langs)
         self.target_scale = contrib_to_scale(self.contrib)
         self._lang_fixed = lang_override is not None
         self._contrib_fixed = contrib_override is not None
-        self.streak = streak_override if streak_override is not None else 0
-        self.idle_h = idle_override if idle_override is not None else 0.0
+        self.streak = streak_override if streak_override is not None else saved.get("streak", 0)
+        self.idle_h = idle_override if idle_override is not None else saved.get("idle_h", 0.0)
         self._streak_fixed = streak_override is not None
         self._idle_fixed = idle_override is not None
         self.target_heat = idle_to_heat(self.idle_h)
         self.target_spin = streak_to_spin(self.streak)
-        self.today_contrib = today_override if today_override is not None else 0   # 오늘 contribution 수
+        self.today_contrib = (today_override if today_override is not None   # 오늘 contribution 수
+                              else saved.get("today", 0) if saved.get("date") == dt.date.today().isoformat() else 0)
         self._today_fixed = today_override is not None
         self.events = collections.deque(maxlen=50)   # 화면 쪽이 꺼내 가는 사건 [(종류, 세기)]
         self.last_event = ""
         self.demo = demo
         self._refresh = threading.Event()
         self._errs = {}
+
+    def _load_state(self):
+        """지난번 값 (없거나 깨졌으면 빈 dict). 쉰 시간은 저장한 뒤 지난 시간만큼 늘림"""
+        try:
+            with open(STATE_FILE, encoding="utf-8") as f:
+                st = json.load(f)
+            if st.get("idle_h", 0) > 0:
+                st["idle_h"] += max(time.time() - st.get("saved_at", time.time()), 0) / 3600
+            return st
+        except (OSError, ValueError):
+            return {}
+
+    def _save_state(self):
+        try:
+            os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
+            with open(STATE_FILE + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({"langs": self.langs, "contrib": self.contrib, "streak": self.streak,
+                           "idle_h": self.idle_h, "today": self.today_contrib,
+                           "date": dt.date.today().isoformat(), "saved_at": time.time()}, f)
+            os.replace(STATE_FILE + ".tmp", STATE_FILE)
+        except OSError:
+            pass
 
     def start(self):
         threading.Thread(target=self._loop, daemon=True).start()
@@ -392,6 +419,9 @@ class Triggers:
                 except Exception as e:  # noqa: BLE001
                     errs.append(f"스트릭 확인 실패: {e}")
             self._errs["main"] = "; ".join(errs)
+            if not errs and not (self._lang_fixed or self._contrib_fixed or self._streak_fixed
+                                 or self._idle_fixed or self._today_fixed):
+                self._save_state()     # 테스트 옵션으로 띄운 값은 저장하지 않음
             self._log()
             self._refresh.wait(GITHUB_POLL_S)   # 새 사건이 생기면 바로 다시 확인
             self._refresh.clear()

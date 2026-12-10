@@ -7,7 +7,9 @@
 빛 색(tint)은 (R, G, B) 한 가지 색이거나, 여러 색을 섞는 팔레트 (K, 4) 배열 [R, G, B, 비중] 이다.
 팔레트면 색마다 비중만큼 원반 둘레를 나눠 맡고, 원반과 함께 돌며 경계에서 부드럽게 섞인다.
 """
+import hashlib
 import math
+import os
 
 import numpy as np
 
@@ -87,6 +89,48 @@ def palette_colors(tint, angle):
     return acc / np.maximum(norm, 1e-6)
 
 
+# ---------------- 계산 결과 저장 (다음 실행 때 바로 불러옴) ----------------
+# 빛 길 표·원반 무늬·블랙홀 그림 계산은 몇 초씩 걸려서, 한 번 계산한 것은 디스크에 저장해 두고 다시 씀.
+# render.py 가 바뀌면(설정값 포함) 이름이 달라져서 저절로 새로 계산함. OneDrive 동기화를 피해 로컬 폴더에 둠
+CACHE_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".cache"),
+                         "github_blackhole")
+CACHE_KEEP = 8          # 블랙홀 그림 저장본을 최근 몇 개까지 남길지
+with open(os.path.abspath(__file__), "rb") as _f:
+    _SRC_HASH = hashlib.md5(_f.read()).hexdigest()
+
+
+def _cache_path(name, *parts):
+    key = hashlib.md5(repr((_SRC_HASH,) + parts).encode()).hexdigest()[:16]
+    return os.path.join(CACHE_DIR, f"{name}_{key}.npz")
+
+
+def _cache_load(path):
+    if not os.path.exists(path):
+        return None
+    try:
+        with np.load(path) as z:
+            return {k: z[k] for k in z.files}
+    except Exception:  # noqa: BLE001  깨진 파일이면 새로 계산
+        return None
+
+
+def _cache_save(path, prefix=None, **arrays):
+    """저장 (실패해도 그냥 넘어감). prefix 를 주면 그 이름으로 시작하는 오래된 저장본은 CACHE_KEEP 개만 남김"""
+    try:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "wb") as f:
+            np.savez(f, **arrays)
+        os.replace(tmp, path)
+        if prefix:
+            olds = sorted((os.path.join(CACHE_DIR, n) for n in os.listdir(CACHE_DIR)
+                           if n.startswith(prefix) and n.endswith(".npz")), key=os.path.getmtime)
+            for old in olds[:-CACHE_KEEP]:
+                os.remove(old)
+    except OSError:
+        pass
+
+
 _TABLE = None
 
 
@@ -97,6 +141,11 @@ def _photon_table():
     빨려 들어간 빛은 u=2, 빠져나간 빛은 u=0 으로 표시"""
     global _TABLE
     if _TABLE is None:
+        path = _cache_path("photon")
+        z = _cache_load(path)
+        if z is not None:
+            _TABLE = (z["bg"], float(z["dpsi"]), z["U"], z["defl"])
+            return _TABLE
         bg = np.concatenate([np.linspace(0.01, 2.5, 250, endpoint=False),
                              np.linspace(2.5, 2.8, 900, endpoint=False),
                              np.linspace(2.8, 8.0, 700, endpoint=False),
@@ -127,6 +176,7 @@ def _photon_table():
             v = np.where(dead | gone, 0.0, v)
             U[k] = u
         _TABLE = (bg, dpsi, U, psi_end - np.pi)
+        _cache_save(path, bg=bg, dpsi=np.float64(dpsi), U=U, defl=_TABLE[3])
     return _TABLE
 
 
@@ -139,6 +189,11 @@ def _disk_textures():
     멀리서 납작하게 보이는 곳에서 계단이 생기지 않게 흐리게 한 단계들도 같이 만듦"""
     global _TEX
     if _TEX is None:
+        path = _cache_path("texture")
+        z = _cache_load(path)
+        if z is not None:
+            _TEX = [z["t0"], z["t1"]]
+            return _TEX
         kr = np.fft.fftfreq(TEX_R)[:, None] * TEX_R      # 반지름 방향 줄 수
         kp = np.fft.fftfreq(TEX_P)[None, :] * TEX_P      # 둘레 방향 줄 수
         out = []
@@ -162,6 +217,7 @@ def _disk_textures():
                 levels.append(np.fft.ifft2(F * g).real)
             out.append(np.stack(levels).astype(np.float32).reshape(-1))
         _TEX = out
+        _cache_save(path, t0=out[0], t1=out[1])
     return _TEX
 
 
@@ -197,7 +253,28 @@ def _kerr_warp(X, Y, a, flatten=True):
 
 
 class BlackHoleRenderer:
+    # 계산 뒤 저장해 두는 것들 (매 프레임·배경 칠하기에 필요한 것만)
+    _SAVED = ("act", "n_dyn", "d_amp", "d_phi", "d_pc", "d_om", "d_base", "shadow_act", "glow_act",
+              "lens_x", "lens_y", "_act_th")
+
     def __init__(self, size, scale=1.0, spin=0.0):
+        """size: 그림 크기(px), scale: 블랙홀 크기 비율, spin: 블랙홀 자전 빠르기 (0~1)
+        같은 크기·비율·자전으로 계산해 둔 것이 있으면 불러오고 (빠름), 없으면 계산해서 저장함"""
+        path = _cache_path("view", int(size), round(float(scale), 5), round(float(spin), 5))
+        z = _cache_load(path)
+        if z is not None and all(k in z for k in self._SAVED):
+            for k in self._SAVED:
+                setattr(self, k, z[k])
+            self.n_dyn = int(self.n_dyn)
+            self.size, self.scale, self.spin = size, scale, float(spin)
+            self.npx = size * size
+            self._static_key = None
+            return
+        self._build(size, scale, spin)
+        self._act_th = self.th.reshape(-1)[self.act]
+        _cache_save(path, prefix="view_", **{k: np.asarray(getattr(self, k)) for k in self._SAVED})
+
+    def _build(self, size, scale, spin):
         """size: 그림 크기(px), scale: 블랙홀 크기 비율 (1.0 이면 그림을 꽉 채움)
 
         NASA 블랙홀 시각화처럼, 화면의 각 픽셀에서 빛을 거꾸로 쏘아 블랙홀 옆을 휘어 가는 길을 따라가고
@@ -305,14 +382,14 @@ class BlackHoleRenderer:
         dyn = flat(disk_amp * DISK_GAIN > eps)
         stat = ~dyn & flat((self.shadow > eps) | (self.glow_base > eps))
         dyn_idx, stat_idx = np.flatnonzero(dyn), np.flatnonzero(stat)
-        self.act = np.concatenate([dyn_idx, stat_idx])
+        self.act = np.concatenate([dyn_idx, stat_idx]).astype(np.int32)
         self.n_dyn = len(dyn_idx)
         d = dyn_idx
         self.d_amp = (DISK_GAIN * flat(disk_amp)[d]).astype(np.float32)
         self.d_phi = flat(phi_d)[d].astype(np.float32)
         self.d_pc = (self.d_phi * (TEX_P / (2 * np.pi))).astype(np.float32)
         self.d_om = flat(omega)[d].astype(np.float32)
-        self.d_base = flat(tex_base)[d].astype(np.int64)
+        self.d_base = flat(tex_base)[d].astype(np.int32)
         self.shadow_act = flat(self.shadow)[self.act]
         self.glow_act = flat(self.glow_base)[self.act]
         self.npx = size * size
@@ -395,8 +472,6 @@ class BlackHoleRenderer:
 
     def _glow_angle(self):
         """움직이지 않는 빛의 색을 정할 각도"""
-        if not hasattr(self, "_act_th"):
-            self._act_th = self.th.reshape(-1)[self.act]
         return self._act_th
 
     def compute(self, t, tint=DEFAULT_TINT, dyn_only=False):

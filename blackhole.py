@@ -142,8 +142,10 @@ class HoleController:
             diff = self.triggers.target_scale - self.renderer.scale
             dk = self.target_kerr - self.renderer.spin
             if abs(diff) > 0.005 or abs(dk) > 0.01:
-                scale = self.renderer.scale + max(-self.STEP, min(self.STEP, diff))
-                kerr = self.renderer.spin + max(-self.KERR_STEP, min(self.KERR_STEP, dk))
+                # 조금씩 바꾸되, 차이가 크면 (처음 켤 때 등) 서너 번 만에 닿게 한 번에 더 많이 바꿈
+                st, kst = max(self.STEP, abs(diff) / 3), max(self.KERR_STEP, abs(dk) / 3)
+                scale = self.renderer.scale + max(-st, min(st, diff))
+                kerr = self.renderer.spin + max(-kst, min(kst, dk))
                 self._building = True
                 threading.Thread(target=self._build, args=(scale, kerr), daemon=True).start()
 
