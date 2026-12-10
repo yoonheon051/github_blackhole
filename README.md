@@ -54,7 +54,7 @@
    <img src="https://raw.githubusercontent.com/<아이디>/github_blackhole/output/blackhole.gif" width="100%" alt="github blackhole">
    ```
 
-끝. 비공개 저장소·비공개 contribution까지 반영하고 싶으면 [4장](#4-깃허브-프로필에-달기-깃꾸)의 토큰 설정을, 폰 배경화면은 [5장](#5-폰-배경화면위젯-android), PC 배경화면은 [7장](#7-설치와-실행)을 보면 된다.
+끝. 비공개 저장소·비공개 contribution까지 반영하고 싶으면 [4장](#4-깃허브-프로필에-달기-깃꾸)의 토큰 설정을, 폰 배경화면은 [5장](#5-폰-배경화면위젯-android), PC 배경화면은 [7장](#7-설치와-실행)(리눅스는 [7.1](#71-리눅스-우분투-2404-gnome))을 보면 된다.
 
 ---
 
@@ -67,7 +67,7 @@
 | 색 트리거 | 깃허브에서 최근 푸시한 저장소들의 주 언어 (여러 언어면 비중대로 섞음) |
 | 크기 트리거 | 최근 7일 동안의 깃허브 contribution 수 |
 | 사건 트리거 (배경화면) | 새 커밋 → 빛이 감겨 듦, PR 머지·릴리스 → 핫스팟 플레어, 쉰 시간 → 식음, 연속 작업일 → 회전 속도·블랙홀 자전, 오늘 contribution → 감겨 드는 오늘의 빛 |
-| 실행 환경 | 배경화면: Windows 11, Python 3.13, numpy / 프로필 GIF: GitHub Actions |
+| 실행 환경 | 배경화면: Windows 11, Python 3.13, numpy / 리눅스: 우분투 24.04 GNOME (정지 배경, Hanabi로 움직이는 배경) / 프로필 GIF: GitHub Actions |
 | 종료 (Windows) | `Ctrl + Alt + Q` (끄면 원래 배경화면으로 돌아감) |
 
 ## 2. 동작 방식
@@ -265,6 +265,7 @@ KWGT는 웹 이미지·데이터를 자체 주기로 다시 받아 온다. 바�
 | 파일 | 역할 |
 | --- | --- |
 | `blackhole.py` | 배경화면 모드, 오버레이 모드 (Windows) |
+| `blackhole_linux.py` | 리눅스(GNOME) 배경화면. 정지 배경 또는 Hanabi용 반복 영상 |
 | `render.py` | 블랙홀·우주 배경 그리기 (numpy만 씀, 배경화면과 프로필 GIF가 같이 씀) |
 | `triggers.py` | 깃허브 언어 → 색, 최근 7일 contribution → 크기, 새 커밋·PR 머지·릴리스 감지, 스트릭·쉰 시간 |
 | `effects.py` | 사건 효과 (감겨 드는 가스, 핫스팟 플레어) |
@@ -309,6 +310,91 @@ pythonw blackhole.py --lang Python:3,Kotlin:2 --contrib 40
 | `--idle <시간>` | 마지막 활동 뒤 지난 시간을 직접 지정해서 식은 모습을 본다 (`--idle 168`이면 다 식음) |
 | `--overlay` | 배경화면 대신 모든 창 위에 띄운다 |
 | `--bench` | 한 프레임 계산 시간만 재고 끝낸다 |
+
+### 7.1 리눅스 (우분투 24.04 GNOME)
+
+GNOME(Wayland)에서는 프로그램이 바탕화면 아이콘 뒤에 창을 붙일 수 없어서 `blackhole.py`는 돌아가지 않는다. 대신 `blackhole_linux.py`가 같은 그리기 코드(`render.py`, `triggers.py`)로 두 가지 방식을 제공한다.
+
+| 방식 | 명령 | 동작 |
+| --- | --- | --- |
+| 정지 배경 | `python3 blackhole_linux.py` | 모니터 해상도에 맞춰 한 장을 그려 GNOME 배경화면으로 지정한다. 그릴 때마다 원반이 조금씩 돌아간 모습이 된다 |
+| 움직이는 배경 | `python3 blackhole_linux.py --video` | 이음매 없이 반복되는 12초 영상(WebM, VP9)을 만들어 [Hanabi](https://github.com/jeffshee/gnome-ext-hanabi) 확장의 영상으로 지정한다 |
+
+`--loop`를 붙이면 15분마다 깃허브 값을 다시 확인한다. `--video --loop`는 값(언어·크기·스트릭·식음)이 바뀌었을 때만 영상을 다시 만든다 (1080p 기준 약 50초).
+
+**깃허브 값**: `gh`에 로그인돼 있으면 Windows 판처럼 직접 조회한다 (비공개 contribution, 스트릭, 쉰 시간 포함). `gh`가 없으면 Actions가 만든 `output` 브랜치의 `status.json`을 받아 언어와 7일 contribution만 쓴다. 아이디는 저장소 주인으로 정해진다 (`--login`으로 바꿀 수 있음).
+
+**1. 준비** (ffmpeg 없이 GStreamer로 인코딩한다. 우분투 데스크톱에는 대부분 이미 깔려 있다)
+
+```bash
+sudo apt install python3-numpy python3-pil gstreamer1.0-plugins-good libgtk-4-media-gstreamer
+git clone https://github.com/<아이디>/github_blackhole ~/github_blackhole
+cd ~/github_blackhole
+python3 blackhole_linux.py          # 정지 배경만 쓸 거면 여기서 끝
+```
+
+**2. Hanabi 설치** (움직이는 배경). Hanabi 최신판은 GNOME 50용이라 GNOME 46용 브랜치를 쓴다. meson이 있으면 `./run.sh install`, 없으면 아래처럼 직접 복사한다.
+
+```bash
+git clone -b gnome-46 https://github.com/jeffshee/gnome-ext-hanabi /tmp/hanabi && cd /tmp/hanabi
+U=hanabi-extension@jeffshee.github.io; E=~/.local/share/gnome-shell/extensions/$U
+mkdir -p $E/renderer $E/schemas
+cp src/*.js LICENSE src/assets/hanabi-symbolic.svg $E/
+cp src/renderer/renderer.js src/renderer/stylesheet.css $E/renderer/ && chmod +x $E/renderer/renderer.js
+sed -e "s/@uuid@/$U/g" -e "s/@settings_schema@/io.github.jeffshee.hanabi-extension/" -e "s/@version@/1/" \
+    src/metadata.json.in > $E/metadata.json
+cp src/schemas/*.gschema.xml $E/schemas/ && glib-compile-schemas $E/schemas
+```
+
+**3. 영상 만들고 켜기**
+
+```bash
+cd ~/github_blackhole
+python3 blackhole_linux.py --video                 # 영상을 만들어 Hanabi에 지정 + 같은 모습의 정지 배경
+gnome-extensions enable hanabi-extension@jeffshee.github.io
+```
+
+Wayland에서는 새로 설치한 확장이 GNOME Shell을 다시 시작해야 보인다. `does not exist`가 나오면 로그아웃했다가 다시 로그인한 뒤 위 `enable`을 다시 실행한다.
+
+**4. 자동 갱신** (로그인할 때 켜지고 15분마다 확인)
+
+```bash
+mkdir -p ~/.config/systemd/user && cat > ~/.config/systemd/user/github-blackhole.service <<'EOF'
+[Unit]
+Description=GitHub blackhole wallpaper
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/github_blackhole/blackhole_linux.py --video --loop
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=graphical-session.target
+EOF
+systemctl --user daemon-reload && systemctl --user enable --now github-blackhole.service
+```
+
+정지 배경만 쓸 거면 `--video`를 뺀다.
+
+**끄기**: `gnome-extensions disable hanabi-extension@jeffshee.github.io` 후 `python3 blackhole_linux.py --restore` (처음 실행할 때 저장해 둔 원래 배경화면으로 돌아감). 자동 갱신도 끄려면 `systemctl --user disable --now github-blackhole.service`.
+
+| 옵션 | 설명 |
+| --- | --- |
+| `--video` | 움직이는 배경: Hanabi용 반복 영상을 만들어 지정 |
+| `--loop` | 15분마다 다시 확인 |
+| `--restore` | 원래 배경화면으로 되돌림 |
+| `--login <아이디>` | `gh`가 없을 때 `status.json`을 받을 아이디 |
+| `--size 2560x1440` | 그림 크기. 기본은 가장 큰 모니터 해상도 |
+| `--lang`, `--contrib`, `--streak`, `--idle` | 값을 직접 지정해서 미리 보기 (Windows 판과 같음) |
+
+리눅스 판의 한계:
+
+- 미리 만든 12초 영상이 반복되는 방식이라 새 커밋·PR 머지·릴리스 효과와 오늘의 빛은 없다. 색·크기·자전·식음만 반영된다.
+- 모니터가 여러 대여도 블랙홀 하나를 모든 화면에 같은 그림으로 채운다.
+- 영상 재생은 Hanabi가 한다. 하드웨어 디코딩(VA-API)이 없으면 CPU를 조금 쓰고, 창을 최대화하거나 전체화면이면 Hanabi가 재생을 멈춘다.
+- 만든 그림과 영상은 `~/.local/share/github_blackhole/`에 저장되고, 예전 것은 지워진다.
 
 ## 8. 설정값
 
