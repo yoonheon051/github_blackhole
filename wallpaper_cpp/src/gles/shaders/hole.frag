@@ -21,6 +21,7 @@ out vec4 fragColor;
 const float FLOW_PERIOD = 9.0;
 const float MIX_SHARPNESS = 2.5;
 const int TEX_P = 1024;
+const float HORIZON = 0.24;   // 그림자 반지름 (창 반지름 대비)
 
 vec3 PaletteColor(float angle) {
     // 언어마다 비중만큼 원반 둘레를 나눠 맡고, 경계에서 부드럽게 섞임 (render.py palette_colors)
@@ -81,7 +82,7 @@ vec3 LensedBackground(ivec2 p) {
 
 float FlareGlowShape(ivec2 p) {
     // 플레어 주변 빛: 빛 고리 + 원반 안쪽 선 (effects.py _glow_shape)
-    const float H = 0.24;   // HORIZON
+    const float H = HORIZON;
     float scale = uFxGlow.a;
     float c = float(uSize - 1) * 0.5;
     vec2 q = (vec2(p) - c) / c;

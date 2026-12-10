@@ -1,5 +1,5 @@
 #pragma once
-// 깃허브 상태가 정한 '목표'로 블랙홀을 부드럽게 바꿈 (blackhole.py HoleController 를 옮긴 것)
+// 깃허브 상태가 정한 '목표'로 블랙홀을 부드럽게 바꿈 (예전 Python 판 blackhole.py HoleController 를 옮긴 것)
 //   - 색: 매 프레임 조금씩 목표 비중으로 섞음 (1.5초 시간 상수)
 //   - 회전: 스트릭에 따라 빨라짐. 시간 대신 '돈 양(phase)'을 쌓아서 속도가 바뀌어도 튀지 않음 (3초)
 //   - 열기: 오래 쉬면 식음 (4초). 0.02 단위로만 바뀜
@@ -36,7 +36,7 @@ public:
     bool NextBake(float bakedScale, float bakedKerr, float& scale, float& kerr) const;
     float targetKerr() const { return SpinToKerr(target_.spin); }
 
-    // 배경 빛 색을 다시 칠해야 할 만큼 바뀌었는지 (blackhole.py: 비중 0.01 이상 또는 열기 단계)
+    // 배경 빛 색을 다시 칠해야 할 만큼 바뀌었는지 (비중 0.01 이상 또는 열기 단계)
     bool BackgroundChanged() const;
     void MarkBackgroundPainted();
 

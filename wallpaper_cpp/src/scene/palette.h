@@ -43,6 +43,6 @@ float CoolDim(float heat);
 float ContribToScale(int count);       // 최근 7일 contribution → 크기 비율 (0.55 ~ 1.0)
 float IdleToHeat(float idleHours);     // 마지막 활동 뒤 지난 시간 → 열기
 float StreakToSpin(int streak);        // 연속 작업 일수 → 회전 속도 배율 (1.0 ~ 1.6)
-float SpinToKerr(float spin);          // 회전 속도 배율 → 블랙홀 자전 빠르기 (blackhole.py target_kerr)
+float SpinToKerr(float spin);          // 회전 속도 배율 → 블랙홀 자전 빠르기 (예전 blackhole.py target_kerr. 리눅스 Python 판은 blackhole_linux.py Scene)
 
 }  // namespace bh

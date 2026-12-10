@@ -7,95 +7,28 @@
 
 #include "common/log.h"
 #include "github/contrib_languages.h"
+#include "github/github_calc.h"
+#include "physics/constants.h"
 
 namespace bh {
 namespace {
 
-// triggers.py 설정값
-constexpr int CONTRIB_DAYS = 7;
-constexpr double GITHUB_POLL_S = 15 * 60;
-constexpr int LANG_FALLBACK_DAYS = 30;
-constexpr size_t MIX_TOP = 3;
-constexpr double MIX_MIN_SHARE = 0.12;
+using phys::CONTRIB_DAYS;
+using phys::GITHUB_POLL_S;
+using phys::LANG_FALLBACK_DAYS;
+// 사건 감시 (C++ 판에만 있음)
 constexpr double WATCH_POLL_S = 60;
 constexpr int WATCH_REPOS = 10;
-constexpr float COOL_FULL_H = 24 * 7;
 constexpr double REFRESH_AFTER_EVENT_S = 45;
 constexpr size_t KEEP_EVENTS = 50;
 
-double UnixNow() {
-    FILETIME ft;
-    GetSystemTimeAsFileTime(&ft);
-    const unsigned long long t = (static_cast<unsigned long long>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
-    return static_cast<double>(t) / 1e7 - 11644473600.0;
-}
-
 double Seconds() { return static_cast<double>(GetTickCount64()) / 1000.0; }
-
-std::string IsoUtc(double unix) {
-    const std::time_t t = static_cast<std::time_t>(unix);
-    std::tm tm{};
-    gmtime_s(&tm, &t);
-    char buf[32];
-    std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &tm);
-    return buf;
-}
-
-// "2026-12-10T08:00:00Z" → 유닉스 초 (못 읽으면 nullopt)
-std::optional<double> ParseIsoUtc(const std::string& s) {
-    std::tm tm{};
-    if (sscanf_s(s.c_str(), "%d-%d-%dT%d:%d:%d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday, &tm.tm_hour, &tm.tm_min,
-                    &tm.tm_sec) != 6) {
-        return std::nullopt;
-    }
-    tm.tm_year -= 1900;
-    tm.tm_mon -= 1;
-    const std::time_t t = _mkgmtime(&tm);
-    if (t == -1) return std::nullopt;
-    return static_cast<double>(t);
-}
-
-// 달력 날짜 ↔ 1970-01-01 부터 센 날 수 (Howard Hinnant 의 days_from_civil)
-int DaysFromCivil(int y, unsigned m, unsigned d) {
-    y -= m <= 2;
-    const int era = (y >= 0 ? y : y - 399) / 400;
-    const unsigned yoe = static_cast<unsigned>(y - era * 400);
-    const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
-    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    return era * 146097 + static_cast<int>(doe) - 719468;
-}
-
-void CivilFromDays(int z, int& y, unsigned& m, unsigned& d) {
-    z += 719468;
-    const int era = (z >= 0 ? z : z - 146096) / 146097;
-    const unsigned doe = static_cast<unsigned>(z - era * 146097);
-    const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    y = static_cast<int>(yoe) + era * 400;
-    const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    const unsigned mp = (5 * doy + 2) / 153;
-    d = doy - (153 * mp + 2) / 5 + 1;
-    m = mp < 10 ? mp + 3 : mp - 9;
-    y += m <= 2;
-}
 
 std::wstring StateFilePath() {
     wchar_t buf[MAX_PATH];
     const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", buf, MAX_PATH);
     if (n == 0 || n >= MAX_PATH) return L"";
     return std::wstring(buf) + L"\\github_blackhole\\state.json";
-}
-
-std::string JsonStr(const std::string& s) {
-    std::string o = "\"";
-    for (unsigned char c : s) {
-        if (c == '"' || c == '\\') o += '\\', o += static_cast<char>(c);
-        else if (c < 0x20) {
-            char b[8];
-            std::snprintf(b, sizeof(b), "\\u%04x", c);
-            o += b;
-        } else o += static_cast<char>(c);
-    }
-    return o + "\"";
 }
 
 const json::Value* Path(const json::Value* v, std::initializer_list<const char*> keys) {
@@ -120,90 +53,6 @@ std::string NumKey(const char* prefix, const json::Value& v, const char* key) {
 }
 
 }  // namespace
-
-// ---------------- triggers.py 계산 ----------------
-LangShares PickShares(const std::vector<std::pair<std::string, double>>& score) {
-    // 언어 점수 → 섞을 언어와 비중 (합 1). 색을 아는 언어 중 비중 큰 MIX_TOP 개, 그중 MIX_MIN_SHARE 이상만.
-    // 비중은 모르는 언어까지 합한 전체에 대해 잼 (모르는 언어가 대부분이면 작은 언어가 색을 차지하지 않게)
-    std::vector<std::pair<std::string, double>> all, known;
-    double tot = 0;
-    for (const auto& kv : score) {
-        if (!(kv.second > 0)) continue;
-        all.push_back(kv);
-        tot += kv.second;
-        if (IsKnownLanguage(kv.first)) known.push_back(kv);
-    }
-    if (tot <= 0) return {};
-    const auto byScore = [](const auto& a, const auto& b) { return a.second > b.second; };
-    std::stable_sort(all.begin(), all.end(), byScore);
-    std::stable_sort(known.begin(), known.end(), byScore);
-    if (known.size() > MIX_TOP) known.resize(MIX_TOP);
-    std::vector<std::pair<std::string, double>> keep;
-    for (const auto& kv : known) {
-        if (kv.second / tot >= MIX_MIN_SHARE) keep.push_back(kv);
-    }
-    if (keep.empty()) keep.push_back(all.front());   // 모르는 언어면 기본색(주황)으로 그려짐
-    double s = 0;
-    for (const auto& kv : keep) s += kv.second;
-    LangShares out;
-    for (const auto& kv : keep) out.emplace_back(kv.first, static_cast<float>(kv.second / s));
-    return out;
-}
-
-int LocalToday() {
-    SYSTEMTIME st;
-    GetLocalTime(&st);
-    return DaysFromCivil(st.wYear, st.wMonth, st.wDay);
-}
-
-std::string DayToIso(int day) {
-    int y;
-    unsigned m, d;
-    CivilFromDays(day, y, m, d);
-    char buf[16];
-    std::snprintf(buf, sizeof(buf), "%04d-%02u-%02u", y, m, d);
-    return buf;
-}
-
-std::optional<int> IsoToDay(const std::string& s) {
-    int y = 0, m = 0, d = 0;
-    if (sscanf_s(s.c_str(), "%d-%d-%d", &y, &m, &d) != 3 || m < 1 || m > 12 || d < 1 || d > 31) return std::nullopt;
-    return DaysFromCivil(y, static_cast<unsigned>(m), static_cast<unsigned>(d));
-}
-
-void StreakAndIdle(const std::vector<DayCount>& calendar, int today, double nowUnix, int& streak, float& idleH) {
-    // 오늘 아직 안 했어도 어제까지 이어졌으면 스트릭은 살아 있는 것으로 봄 (triggers.py streak_and_idle)
-    std::set<int> active;
-    for (const auto& dc : calendar) {
-        if (dc.count > 0) active.insert(dc.day);
-    }
-    streak = 0;
-    if (active.empty()) {
-        idleH = COOL_FULL_H;
-        return;
-    }
-    int day = active.count(today) ? today : today - 1;
-    while (active.count(day)) {
-        ++streak;
-        --day;
-    }
-    const int last = *active.rbegin();
-    if (last >= today) {
-        idleH = 0;
-        return;
-    }
-    // 마지막 활동한 날이 끝난 때(그다음 날 0시, 로컬 시각)부터 셈
-    int y;
-    unsigned m, d;
-    CivilFromDays(last + 1, y, m, d);
-    std::tm tm{};
-    tm.tm_year = y - 1900;
-    tm.tm_mon = static_cast<int>(m) - 1;
-    tm.tm_mday = static_cast<int>(d);
-    tm.tm_isdst = -1;
-    const double end = static_cast<double>(std::mktime(&tm));
-    idleH = static_cast<float>(std::max((nowUnix - end) / 3600.0, 0.0));
-}
 
 // ---------------- 트리거 ----------------
 GithubTriggers::GithubTriggers(const GithubState& initial, const TriggerOverrides& fixed) : fixed_(fixed) {
@@ -512,19 +361,7 @@ void GithubTriggers::SaveState() {
     std::string js;
     {
         std::lock_guard lock(mu_);
-        char buf[256];
-        js = "{\"langs\": {";
-        for (size_t i = 0; i < state_.langs.size(); ++i) {
-            std::snprintf(buf, sizeof(buf), "%s%s: %.17g", i ? ", " : "", JsonStr(state_.langs[i].first).c_str(),
-                          static_cast<double>(state_.langs[i].second));
-            js += buf;
-        }
-        std::snprintf(buf, sizeof(buf),
-                      "}, \"contrib\": %d, \"streak\": %d, \"idle_h\": %.6f, \"today\": %d, \"date\": \"%s\", "
-                      "\"saved_at\": %.3f}",
-                      state_.contrib, state_.streak, static_cast<double>(state_.idleH), state_.today,
-                      DayToIso(LocalToday()).c_str(), UnixNow());
-        js += buf;
+        js = StateToJson(state_, UnixNow());
     }
     CreateDirectoryW(path.substr(0, path.rfind(L'\\')).c_str(), nullptr);
     const std::wstring tmp = path + L".cpp.tmp";

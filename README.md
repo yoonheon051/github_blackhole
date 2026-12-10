@@ -108,7 +108,6 @@
 - 바탕화면 아이콘 뒤 레이어(WorkerW)에 창을 붙여서 배경화면처럼 보이게 한다. Windows 11 24H2 이후 구조에 맞춰 layered 자식 창으로 그린다.
 - 모니터가 여러 대면 모니터마다 그 화면 중앙에 블랙홀을 하나씩 그린다. 크기는 각 모니터 높이에 맞춘다.
 - 창을 최대화하거나 전체화면 앱이 바탕화면을 가리면 그 모니터만 그리기를 멈춘다. 모든 모니터가 가려지면 CPU 사용량은 0%다.
-- `--overlay` 옵션으로 실행하면 모든 창 위에 떠 있는 시메지 모드로 동작한다. 클릭은 뒤의 창으로 통과한다.
 
 ### 2.4 사건·열기·회전 (배경화면)
 
@@ -289,7 +288,6 @@ KWGT는 웹 이미지·데이터를 자체 주기로 다시 받아 온다. 바�
 | `.github/workflows/ci.yml` | PR마다 리눅스·Windows·Android 빌드, C++ 판이 Python 판과 같은 값을 내는지 수치 비교(`wallpaper_cpp/tests/check_parity.py`), Android 엔진 시험 |
 | `requirements.txt` | Python 판이 쓰는 패키지 (numpy, Pillow) |
 | `docs/` | README 이미지 |
-| `status.txt` | 현재 언어별 비중·contribution·크기·스트릭·쉰 시간·마지막 사건을 기록 (git 제외) |
 
 ## 7. 설치와 실행
 
@@ -431,7 +429,7 @@ cmake -S wallpaper_cpp/linux -B build_linux -G Ninja && cmake --build build_linu
 
 ## 8. 설정값
 
-`render.py` 위쪽: 모양 설정. Windows 배경화면(C++ 판)은 같은 값을 `wallpaper_cpp/src/physics/constants.h`에 두고 있어서, 바꾸면 두 곳을 같이 고친다. 화면 대비 크기(`kSizeRatio`)는 `wallpaper_cpp/src/main.cpp`, 초당 프레임은 `--fps`로 정한다
+`render.py` 위쪽: 모양 설정. C++ 판(Windows·리눅스·Android)은 같은 값을 `wallpaper_cpp/src/physics/constants.h`에 두고 있어서, 바꾸면 두 곳을 같이 고친다 (셰이더에 적힌 값까지 같은지 CI가 `wallpaper_cpp/tests/check_parity.py`로 확인한다). 화면 대비 크기(`kSizeRatio`)는 `wallpaper_cpp/src/main.cpp`, 초당 프레임은 `--fps`로 정한다
 
 | 이름 | 기본값 | 설명 |
 | --- | --- | --- |
@@ -459,8 +457,7 @@ cmake -S wallpaper_cpp/linux -B build_linux -G Ninja && cmake --build build_linu
 | `GITHUB_POLL_S` | 900 | 확인 주기 (초) |
 | `MIX_TOP` | 3 | 색을 섞을 최대 언어 수 |
 | `MIX_MIN_SHARE` | 0.12 | 이보다 비중이 작은 언어는 섞지 않음 |
-| `WATCH_POLL_S` | 60 | 새 커밋·PR 머지·릴리스 확인 주기 (초) |
-| `WATCH_REPOS` | 10 | 지켜볼 최근 저장소 수 |
+| `WATCH_POLL_S`, `WATCH_REPOS` (C++) | 60, 10 | 새 커밋·PR 머지·릴리스 확인 주기 (초), 지켜볼 최근 저장소 수. Windows 배경화면에만 있음 (`wallpaper_cpp/src/github/triggers.cpp`) |
 | `COOL_START_H`, `COOL_FULL_H` | 24, 168 | 식기 시작하는 시간, 다 식는 시간 (시간) |
 | `STREAK_FULL`, `MAX_SPIN` | 14, 1.6 | 가장 빨리 도는 연속 작업일, 그때의 속도 배율 |
 | `LANG_COLORS` | - | 언어별 색 |

@@ -1,6 +1,6 @@
 #pragma once
 // 바탕화면 쪽 Windows 처리: 아이콘 뒤 WorkerW 찾기, 모니터 목록, 가림 감지, 원래 배경 복원
-// blackhole.py 의 find_wallpaper_host / list_monitors / covered_monitors / refresh_wallpaper 를 옮긴 것
+// 예전 Python 판 blackhole.py(지금은 없음)의 find_wallpaper_host / list_monitors / covered_monitors / refresh_wallpaper 를 옮긴 것
 #include <windows.h>
 
 #include <vector>

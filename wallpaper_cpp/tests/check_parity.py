@@ -6,6 +6,7 @@
   - geom : 빛 길 표(BakeGeometry)·원반 무늬(ComputeDiskTexture) 배열을 원소마다
   - fx   : 사건 효과 빛 점 목록 (Python 이 쓴 난수를 C++ 에 그대로 넣어서)
   - calc : 크기·열기·자전·언어 비중·스트릭/쉰 시간
+  - 설정값: render.py·triggers.py·constants.h·셰이더의 같은 이름 값
 그림(래스터)이 아니라 배열·목록을 직접 비교해서 작은 차이도 잡음. 허용 오차는 float32 계산 차이 정도
 """
 import datetime as dt
@@ -34,6 +35,37 @@ def check(ok, what):
     print(f"{'OK  ' if ok else 'FAIL'} {what}")
     if not ok:
         fails.append(what)
+
+
+# ---------------- 설정값 ----------------
+def constants():
+    """같은 이름의 설정값이 render.py·triggers.py·constants.h·두 셰이더에서 모두 같은지 (한 곳만 바꾸는 실수 막기)"""
+    import re
+    src = os.path.join(ROOT, "wallpaper_cpp", "src")
+    num = r"([-+0-9.eE\s*/()]+?)f?"
+    def read(path, pattern):
+        text = open(os.path.join(src, path), encoding="utf-8-sig").read()
+        out = {}
+        for m in re.finditer(pattern, text, re.M):
+            for name, val in re.findall(r"([A-Z_][A-Z0-9_]*)\s*=\s*" + num + r"\s*(?:,|;)", m.group(0)):
+                try:
+                    out[name] = float(eval(val, {}))   # 24 * 7 같은 식
+                except Exception:  # noqa: BLE001
+                    pass
+        return out
+    cpp = read("physics/constants.h", r"^constexpr [^\n]*;")
+    hlsl = read("gfx/shaders/hole.hlsl", r"^static const [^\n]*;")
+    glsl = read("gles/shaders/hole.frag", r"^const [^\n]*;")
+    py = {k: float(v) for mod in (render, tg) for k, v in vars(mod).items()
+          if k.isupper() and isinstance(v, (int, float)) and not isinstance(v, bool)}
+    check(len(cpp) >= 25, f"설정값: constants.h 에서 {len(cpp)}개 읽음")
+    for where, vals in (("constants.h", cpp), ("hole.hlsl", hlsl), ("hole.frag", glsl)):
+        for k, v in vals.items():
+            if k in py:
+                check(abs(py[k] - v) < 1e-9, f"설정값 {k}: Python {py[k]} / {where} {v}")
+    missing = sorted(k for k in cpp if k not in py and k not in ("kPi", "TEX_R", "TEX_LEVELS"))
+    check(not missing, f"설정값: constants.h 에만 있는 이름 {missing}")
+    check(set(hlsl) == set(glsl) and all(hlsl[k] == glsl[k] for k in hlsl), f"설정값: hole.hlsl {hlsl} = hole.frag {glsl}")
 
 
 # ---------------- geom ----------------
@@ -179,6 +211,7 @@ def calc():
 
 
 if __name__ == "__main__":
+    constants()
     calc()
     textures()
     for args in ((256, 0.8, 0.3), (200, 0.55, 0.0), (240, 1.0, 0.6)):

@@ -1,5 +1,5 @@
 #pragma once
-// 블랙홀 모양을 바꾸는 깃허브 트리거 (triggers.py 의 Triggers·RepoWatcher 를 옮긴 것)
+// 블랙홀 모양을 바꾸는 깃허브 트리거 (예전 Python 판 triggers.py 의 Triggers·RepoWatcher 를 옮긴 것. 지금은 C++ 에만 있음)
 //   - 15분마다: 최근 7일 contribution(크기)과 그 contribution 이 있는 저장소의 언어(색), 잔디 1년치(스트릭·쉰 시간·오늘)
 //   - 1분마다: 최근 푸시한 저장소 10개를 지켜보다가 새 커밋·PR 머지·릴리스·새 저장소를 사건으로
 //     (사건이 생기면 45초 뒤 위 값도 다시 확인. contribution 수는 조금 늦게 반영되므로)
@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "github/github_calc.h"
 #include "net/github_client.h"
 #include "scene/palette.h"
 #include "scene/state_source.h"
@@ -29,18 +30,6 @@ struct TriggerOverrides {
     bool demo = false;   // 깃허브 사건 대신 몇 초마다 가짜 사건 (효과 확인용)
     bool AnyFixed() const { return langs || contrib || streak || today || idleH; }
 };
-
-// ---- triggers.py 의 계산 (시험하기 쉽게 따로) ----
-LangShares PickShares(const std::vector<std::pair<std::string, double>>& score);
-// 날짜별 contribution (날짜는 1970-01-01 부터 센 날 수) → 연속 작업 일수, 쉰 시간
-struct DayCount {
-    int day;
-    int count;
-};
-void StreakAndIdle(const std::vector<DayCount>& calendar, int today, double nowUnix, int& streak, float& idleH);
-int LocalToday();                          // 오늘 (로컬 날짜, 1970-01-01 부터 센 날 수)
-std::string DayToIso(int day);             // 2026-12-10
-std::optional<int> IsoToDay(const std::string& s);
 
 class GithubTriggers {
 public:
