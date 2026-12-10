@@ -267,7 +267,6 @@ class BlackHoleRenderer:
                 setattr(self, k, z[k])
             self.n_dyn = int(self.n_dyn)
             self.size, self.scale, self.spin = size, scale, float(spin)
-            self.npx = size * size
             self._static_key = None
             return
         self._build(size, scale, spin)
@@ -392,7 +391,6 @@ class BlackHoleRenderer:
         self.d_base = flat(tex_base)[d].astype(np.int32)
         self.shadow_act = flat(self.shadow)[self.act]
         self.glow_act = flat(self.glow_base)[self.act]
-        self.npx = size * size
 
         # 뒤쪽 별빛이 휘는 지도: 이 픽셀에 보이는 별은 원래 어디에 있던 별인지 (배경을 칠할 때 한 번만 씀)
         # 빛 길 표의 실제 꺾인 각을 써서, 그림자 바로 바깥에서는 별이 크게 늘어나 별빛 고리가 생김

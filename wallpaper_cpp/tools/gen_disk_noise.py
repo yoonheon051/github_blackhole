@@ -11,7 +11,6 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
-sys.path.insert(0, os.path.join(ROOT, "_lib"))
 sys.path.insert(0, ROOT)
 
 import numpy as np  # noqa: E402
@@ -42,7 +41,7 @@ def main():
         f.write("// [시드 2][field 2][반지름 주파수 %d][각도 주파수 %d][실수·허수]\n#pragma once\n\n" % (nr, nc))
         f.write("namespace bh::phys::noise {\n")
         f.write(f"constexpr int KR = {KR}, KP = {KP}, NR = {nr}, NC = {nc};\n")
-        f.write(f"constexpr float kSpectrum[2 * 2 * NR * NC * 2] = {{\n")
+        f.write("constexpr float kSpectrum[2 * 2 * NR * NC * 2] = {\n")
         flat = np.stack(vals).reshape(-1)
         parts = np.stack([flat.real, flat.imag], 1).reshape(-1).astype(np.float32)
         for i in range(0, len(parts), 8):

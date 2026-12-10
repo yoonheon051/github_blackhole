@@ -53,7 +53,6 @@ public:
     bool baking() const { return baking_.valid(); }
 
     GlesRenderer& renderer() { return renderer_; }
-    const HoleController& controller() const { return *ctrl_; }
     static HoleLayout Layout(const LiveConfig& cfg);
 
 private:
