@@ -1,6 +1,7 @@
 # 블랙홀 - 리눅스용 C++ (OpenGL ES 3 / EGL)
 #   blackhole_linux         : GNOME 배경화면 (정지 그림 / Hanabi 영상). blackhole_linux.py 의 C++ 판
 #   blackhole_gles_snapshot : GLES 렌더러 확인용 스냅숏 (Python 판과 비교, tests/compare_*.py --exe)
+#   bh_parity_dump, bh_host_engine_test : 시험 (.github/workflows/ci.yml)
 # Android 라이브 배경화면(android/)과 같은 GLES 렌더러(src/gles)·셰이더를 씀
 #
 #   sudo apt install cmake g++ libegl-dev libgles-dev libegl-mesa0 libcurl4-openssl-dev zlib1g-dev
@@ -64,3 +65,24 @@ target_compile_options(blackhole_linux PRIVATE -Wall -Wextra)
 # gh 도 --login 도 없을 때 git remote 에서 저장소 주인을 찾으려고
 get_filename_component(BH_REPO_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../.. ABSOLUTE)
 target_compile_definitions(blackhole_linux PRIVATE BH_REPO_DIR="${BH_REPO_DIR}")
+
+# 시험 (CI 에서 씀): Python 판과 수치 비교용 (tests/check_parity.py)
+add_executable(bh_parity_dump
+    ../tests/parity_dump.cpp
+    src/github_values.cpp
+    src/gnome.cpp
+)
+target_include_directories(bh_parity_dump PRIVATE src)
+target_link_libraries(bh_parity_dump PRIVATE bh_core CURL::libcurl)
+target_compile_options(bh_parity_dump PRIVATE -Wall -Wextra)
+target_compile_definitions(bh_parity_dump PRIVATE BH_REPO_DIR="${BH_REPO_DIR}")
+
+# Android 라이브 배경화면 엔진(WallpaperEngine)을 창 대신 pbuffer 로 시험 (android/app/src/main/cpp/tests)
+get_filename_component(BH_ANDROID_CPP ${CMAKE_CURRENT_SOURCE_DIR}/../../android/app/src/main/cpp ABSOLUTE)
+add_executable(bh_host_engine_test
+    ${BH_ANDROID_CPP}/tests/host_engine_test.cpp
+    ${BH_ANDROID_CPP}/wallpaper_engine.cpp
+)
+target_include_directories(bh_host_engine_test PRIVATE ${BH_ANDROID_CPP})
+target_link_libraries(bh_host_engine_test PRIVATE bh_core PkgConfig::EGL)
+target_compile_options(bh_host_engine_test PRIVATE -Wall -Wextra)

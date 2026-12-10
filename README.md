@@ -286,6 +286,8 @@ KWGT는 웹 이미지·데이터를 자체 주기로 다시 받아 온다. 바�
 | `tools/make_event_previews.py` | README 사건 효과 이미지(`docs/gallery/events.png`) 생성 |
 | `.github/workflows/profile.yml` | 6시간마다 프로필 GIF와 폰 이미지를 다시 만들어 `output` 브랜치에 올림 |
 | `.github/workflows/wallpaper_exe.yml` | `wallpaper_cpp/`가 바뀌면 `blackhole.exe`를 빌드해 [`wallpaper` 릴리스](../../releases/tag/wallpaper)에 올림 |
+| `.github/workflows/ci.yml` | PR마다 리눅스·Windows·Android 빌드, C++ 판이 Python 판과 같은 값을 내는지 수치 비교(`wallpaper_cpp/tests/check_parity.py`), Android 엔진 시험 |
+| `requirements.txt` | Python 판이 쓰는 패키지 (numpy, Pillow) |
 | `docs/` | README 이미지 |
 | `status.txt` | 현재 언어별 비중·contribution·크기·스트릭·쉰 시간·마지막 사건을 기록 (git 제외) |
 
