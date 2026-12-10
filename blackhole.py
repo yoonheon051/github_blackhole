@@ -7,6 +7,8 @@
   오래 쉬면 원반이 식어서 붉고 어두워지고, 연속 작업일(스트릭)이 길수록 빨리 돎 (triggers.py, effects.py)
 - --overlay 로 실행하면 예전처럼 모든 창 위에 떠 있는 시메지 모드 (클릭은 통과).
 - 끄기: Ctrl + Alt + Q  (끄면 원래 배경화면으로 돌아감)
+- 바탕화면 창이 다시 만들어지거나 모니터 구성이 바뀌거나 오류가 나도 스스로 다시 붙음.
+  무슨 일이 있었는지는 %LOCALAPPDATA%/github_blackhole/blackhole.log 에 남음
 
 실행: run_blackhole.bat  (또는  pythonw blackhole.py [--overlay])
 효과 확인: pythonw blackhole.py --demo   (몇 초마다 가짜 커밋·머지·릴리스를 일으킴)
@@ -17,6 +19,7 @@ import math
 import os
 import sys
 import time
+import traceback
 from ctypes import wintypes
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "_lib"))
@@ -24,7 +27,7 @@ import numpy as np  # noqa: E402
 import threading  # noqa: E402
 
 from effects import HoleEffects  # noqa: E402
-from render import HORIZON, SPIN_A_MAX, BlackHoleRenderer, cool_dim, cool_palette, make_space_background, palette_avg  # noqa: E402
+from render import CACHE_DIR, HORIZON, SPIN_A_MAX, BlackHoleRenderer, cool_dim, cool_palette, make_space_background, palette_avg  # noqa: E402
 from triggers import MAX_SPIN, Triggers, weights_palette  # noqa: E402
 
 # ---------------- 설정 ----------------
@@ -98,6 +101,8 @@ gdi32.CreateDIBSection.argtypes = [wintypes.HDC, ctypes.POINTER(BITMAPINFOHEADER
                                    ctypes.POINTER(ctypes.c_void_p), wintypes.HANDLE, wintypes.DWORD]
 gdi32.SelectObject.restype = wintypes.HGDIOBJ
 gdi32.SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]
+gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+gdi32.DeleteDC.argtypes = [wintypes.HDC]
 
 
 # ---------------- 색·크기 변화 ----------------
@@ -488,19 +493,77 @@ class MonitorHole:
         dst[:] = np.minimum(dst + np.minimum(src * 255, 255).astype(np.uint16), 255).astype(np.uint8)
 
 
-def main_wallpaper():
-    # 부팅 직후엔 바탕화면이 아직 준비 안 됐을 수 있어 최대 60초 기다림
-    host = None
-    for _ in range(30):
-        host = find_wallpaper_host()
-        if host:
-            break
-        time.sleep(2)
-    if not host:
-        user32.MessageBoxW(None, "바탕화면 뒤 창(WorkerW)을 찾지 못했어요.\n--overlay 모드로 실행해 보세요.",
-                           "블랙홀", 0x10)
-        return
+LOG_FILE = os.path.join(CACHE_DIR, "blackhole.log")
+LOG_MAX = 256 * 1024     # 이보다 커지면 blackhole.log.old 로 넘기고 새로 씀
+CRASH_LIMIT = 5          # 10분 안에 이만큼 오류로 멈추면 포기 (계속 죽으면서 CPU 쓰지 않게)
 
+
+def log(text):
+    """pythonw 는 오류를 어디에도 안 보여 주니까, 오류·복구 기록을 파일로 남김"""
+    try:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        if os.path.exists(LOG_FILE) and os.path.getsize(LOG_FILE) > LOG_MAX:
+            os.replace(LOG_FILE, LOG_FILE + ".old")
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {text.rstrip()}\n")
+    except OSError:
+        pass
+
+
+def _log_thread_error(args):
+    log(f"백그라운드 작업 오류 ({args.thread.name if args.thread else '?'})\n"
+        + "".join(traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback)))
+
+
+threading.excepthook = _log_thread_error
+user32.UnregisterClassW.argtypes = [wintypes.LPCWSTR, wintypes.HINSTANCE]
+
+
+def wait_wallpaper_host(timeout):
+    """바탕화면 아이콘 뒤 창이 생길 때까지 기다림 (부팅 직후·탐색기 재시작 중엔 잠깐 없음)"""
+    end = time.monotonic() + timeout
+    while True:
+        host = find_wallpaper_host()
+        if host or time.monotonic() > end:
+            return host
+        time.sleep(2)
+
+
+def main_wallpaper():
+    triggers = parse_overrides()
+    log("시작")
+    crashes, first = [], True
+    while True:
+        host = wait_wallpaper_host(60 if first else 600)
+        if not host:
+            if first:
+                user32.MessageBoxW(None, "바탕화면 뒤 창(WorkerW)을 찾지 못했어요.\n--overlay 모드로 실행해 보세요.",
+                                   "블랙홀", 0x10)
+            log("바탕화면 뒤 창을 찾지 못해서 끝냄")
+            break
+        try:
+            reason = wallpaper_session(host, triggers)
+        except Exception:  # noqa: BLE001  오류가 나도 꺼지지 말고 다시 시작
+            log("오류로 멈춤, 5초 뒤 다시 시작\n" + traceback.format_exc())
+            now = time.monotonic()
+            crashes = [t for t in crashes if now - t < 600] + [now]
+            if len(crashes) >= CRASH_LIMIT:
+                log(f"10분 안에 {CRASH_LIMIT}번 멈춰서 끝냄")
+                break
+            first = False
+            time.sleep(5)
+            continue
+        if reason == "quit":
+            log("Ctrl+Alt+Q 로 끔")
+            break
+        log(f"{reason} → 다시 붙임")
+        first = False
+        time.sleep(2)
+    refresh_wallpaper()
+
+
+def wallpaper_session(host, triggers):
+    """바탕화면 뒤 창 하나에 붙어서 그림. 끝난 이유를 돌려줌 ("quit" 이면 사용자가 끈 것)"""
     rc = wintypes.RECT()
     user32.GetClientRect(host, ctypes.byref(rc))
     W, H = rc.right - rc.left, rc.bottom - rc.top
@@ -518,107 +581,118 @@ def main_wallpaper():
     gdi32.SelectObject(mem_dc, hbmp)
     canvas = np.ctypeslib.as_array((ctypes.c_ubyte * (W * H * 4)).from_address(bits.value)).reshape(H, W, 4)
     canvas[..., 3] = 255
+    hwnd = None
+    try:
+        holes = [MonitorHole(m, origin, triggers, canvas, W, H) for m in monitors]   # 모니터마다 블랙홀 하나
+        main = holes[0]
+        bg_static, glow = make_space_background(W, H, main.cx, main.cy, main.hole_r,
+                                                [(h.cx, h.cy, h.hole_r) for h in holes[1:]])
+        bg_weights = bg_heat = None
 
-    triggers = parse_overrides()
-    holes = [MonitorHole(m, origin, triggers, canvas, W, H) for m in monitors]   # 모니터마다 블랙홀 하나
-    main = holes[0]
-    bg_static, glow = make_space_background(W, H, main.cx, main.cy, main.hole_r,
-                                            [(h.cx, h.cy, h.hole_r) for h in holes[1:]])
-    bg_weights = bg_heat = None
-
-    def paint_background():
-        """우주 배경 + 언어 색 빛을 화면 전체에 다시 칠함 (색·열기가 바뀔 때만, 무거움)"""
-        nonlocal bg_weights, bg_heat
-        bg_weights = main.hole.weights.copy()
-        bg_heat = main.hole.heat_q
-        bgr = np.array(main.hole.tint, np.float32)[::-1]
-        bg = bg_static + glow[..., None] * bgr
-        np.clip(bg, 0, 1, out=bg)
-        canvas[..., :3] = (bg * 255).astype(np.uint8)
-        for h in holes:
-            h.set_background(bg)
-            h.canvas[h.ys, h.xs, :3] = h.region_view
-
-    paint_background()
-    last_bg = time.perf_counter()
-
-    @WNDPROC
-    def wndproc(hwnd, msg, wp, lp):
-        if msg == WM_PAINT:
-            ps = PAINTSTRUCT()
-            hdc = user32.BeginPaint(hwnd, ctypes.byref(ps))
-            gdi32.BitBlt(hdc, 0, 0, W, H, mem_dc, 0, 0, SRCCOPY)
-            user32.EndPaint(hwnd, ctypes.byref(ps))
-            return 0
-        if msg == WM_ERASEBKGND:
-            return 1
-        return user32.DefWindowProcW(hwnd, msg, wp, lp)
-
-    wc = WNDCLASSW()
-    wc.lpfnWndProc = wndproc
-    wc.lpszClassName = "BlackHoleWallpaper"
-    user32.RegisterClassW(ctypes.byref(wc))
-    # Windows 11 24H2 부터 바탕화면이 DirectComposition 으로 합성돼서,
-    # 자식 창도 layered 여야 화면에 보임 (불투명도 255 로 설정)
-    hwnd = user32.CreateWindowExW(WS_EX_LAYERED, "BlackHoleWallpaper", "BlackHole", WS_CHILD | WS_VISIBLE,
-                                  0, 0, W, H, host, None, None, None)
-    if not hwnd:
-        raise ctypes.WinError(ctypes.get_last_error())
-    user32.SetLayeredWindowAttributes.argtypes = [wintypes.HWND, wintypes.COLORREF, ctypes.c_ubyte, wintypes.DWORD]
-    user32.SetLayeredWindowAttributes(hwnd, 0, 255, 0x2)
-    user32.InvalidateRect(hwnd, None, False)
-    user32.RegisterHotKey(None, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, ord("Q"))
-
-    msg = wintypes.MSG()
-    frame_dt = 1.0 / FPS
-    covered, last_check = set(), 0.0
-    running = True
-    while running:
-        start = time.perf_counter()
-        while user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, PM_REMOVE):
-            if msg.message in (WM_HOTKEY, WM_QUIT):
-                running = False
-            user32.TranslateMessage(ctypes.byref(msg))
-            user32.DispatchMessageW(ctypes.byref(msg))
-        if not running or not user32.IsWindow(hwnd):   # 탐색기가 재시작되면 종료
-            break
-
-        if start - last_check > 0.5:
-            last_check = start
-            covered = covered_monitors(monitors)     # 창에 가려진 모니터는 그리기를 멈춤
-        for kind, n in triggers.pop_events():        # 깃허브 사건 → 모든 모니터의 블랙홀에 효과
+        def paint_background():
+            """우주 배경 + 언어 색 빛을 화면 전체에 다시 칠함 (색·열기가 바뀔 때만, 무거움)"""
+            nonlocal bg_weights, bg_heat
+            bg_weights = main.hole.weights.copy()
+            bg_heat = main.hole.heat_q
+            bgr = np.array(main.hole.tint, np.float32)[::-1]
+            bg = bg_static + glow[..., None] * bgr
+            np.clip(bg, 0, 1, out=bg)
+            canvas[..., :3] = (bg * 255).astype(np.uint8)
             for h in holes:
-                h.fx.trigger(kind, n, start)
-        for h in holes:                              # 오늘 contribution 수만큼 천천히 감겨 드는 빛
-            h.fx.set_ambient(triggers.today_contrib, start)
+                h.set_background(bg)
+                h.canvas[h.ys, h.xs, :3] = h.region_view
 
-        visible = [h for i, h in enumerate(holes) if i not in covered]
-        if visible:
-            # 언어 색·열기가 바뀌는 중이면 배경 빛도 따라 바꿈 (0.4초에 한 번만)
-            changed = np.abs(main.hole.weights - bg_weights).max() > 0.01 or main.hole.heat_q != bg_heat
-            if changed and start - last_bg > 0.4:
-                last_bg = start
-                paint_background()
-                user32.InvalidateRect(hwnd, None, False)
-            for h in holes:
-                if h in visible:
-                    h.draw(start, hwnd, mem_dc)
-                else:
-                    h.update(start)   # 가려진 모니터도 색·크기는 같이 따라가게
-            wait = frame_dt
-        else:
-            wait = 0.25
-            for h in holes:
-                h.last = start
+        paint_background()
+        last_bg = time.perf_counter()
 
-        left = wait - (time.perf_counter() - start)
-        if left > 0:
-            time.sleep(left)
+        @WNDPROC
+        def wndproc(hwnd, msg, wp, lp):
+            if msg == WM_PAINT:
+                ps = PAINTSTRUCT()
+                hdc = user32.BeginPaint(hwnd, ctypes.byref(ps))
+                gdi32.BitBlt(hdc, 0, 0, W, H, mem_dc, 0, 0, SRCCOPY)
+                user32.EndPaint(hwnd, ctypes.byref(ps))
+                return 0
+            if msg == WM_ERASEBKGND:
+                return 1
+            return user32.DefWindowProcW(hwnd, msg, wp, lp)
 
-    user32.UnregisterHotKey(None, 1)
-    if user32.IsWindow(hwnd):
-        user32.DestroyWindow(hwnd)
-    refresh_wallpaper()
+        wc = WNDCLASSW()
+        wc.lpfnWndProc = wndproc
+        wc.lpszClassName = "BlackHoleWallpaper"
+        user32.RegisterClassW(ctypes.byref(wc))
+        # Windows 11 24H2 부터 바탕화면이 DirectComposition 으로 합성돼서,
+        # 자식 창도 layered 여야 화면에 보임 (불투명도 255 로 설정)
+        hwnd = user32.CreateWindowExW(WS_EX_LAYERED, "BlackHoleWallpaper", "BlackHole", WS_CHILD | WS_VISIBLE,
+                                      0, 0, W, H, host, None, None, None)
+        if not hwnd:
+            raise ctypes.WinError(ctypes.get_last_error())
+        user32.SetLayeredWindowAttributes.argtypes = [wintypes.HWND, wintypes.COLORREF, ctypes.c_ubyte, wintypes.DWORD]
+        user32.SetLayeredWindowAttributes(hwnd, 0, 255, 0x2)
+        user32.InvalidateRect(hwnd, None, False)
+        user32.RegisterHotKey(None, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, ord("Q"))
+
+        msg = wintypes.MSG()
+        frame_dt = 1.0 / FPS
+        covered, last_check, last_layout = set(), 0.0, time.perf_counter()
+        running = True
+        while True:
+            start = time.perf_counter()
+            while user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, PM_REMOVE):
+                if msg.message in (WM_HOTKEY, WM_QUIT):
+                    running = False
+                user32.TranslateMessage(ctypes.byref(msg))
+                user32.DispatchMessageW(ctypes.byref(msg))
+            if not running:
+                return "quit"
+            if not user32.IsWindow(hwnd):
+                return "바탕화면 창이 사라짐 (탐색기 재시작·업데이트 등)"
+            if start - last_layout > 2.0:                # 모니터를 꽂거나 빼거나 해상도를 바꾸면 처음부터 다시 붙음
+                last_layout = start
+                if list_monitors() != monitors:
+                    return "모니터 구성이 바뀜"
+                user32.GetClientRect(host, ctypes.byref(rc))
+                if (rc.right - rc.left, rc.bottom - rc.top) != (W, H):
+                    return "바탕화면 크기가 바뀜"
+
+            if start - last_check > 0.5:
+                last_check = start
+                covered = covered_monitors(monitors)     # 창에 가려진 모니터는 그리기를 멈춤
+            for kind, n in triggers.pop_events():        # 깃허브 사건 → 모든 모니터의 블랙홀에 효과
+                for h in holes:
+                    h.fx.trigger(kind, n, start)
+            for h in holes:                              # 오늘 contribution 수만큼 천천히 감겨 드는 빛
+                h.fx.set_ambient(triggers.today_contrib, start)
+
+            visible = [h for i, h in enumerate(holes) if i not in covered]
+            if visible:
+                # 언어 색·열기가 바뀌는 중이면 배경 빛도 따라 바꿈 (0.4초에 한 번만)
+                changed = np.abs(main.hole.weights - bg_weights).max() > 0.01 or main.hole.heat_q != bg_heat
+                if changed and start - last_bg > 0.4:
+                    last_bg = start
+                    paint_background()
+                    user32.InvalidateRect(hwnd, None, False)
+                for h in holes:
+                    if h in visible:
+                        h.draw(start, hwnd, mem_dc)
+                    else:
+                        h.update(start)   # 가려진 모니터도 색·크기는 같이 따라가게
+                wait = frame_dt
+            else:
+                wait = 0.25
+                for h in holes:
+                    h.last = start
+
+            left = wait - (time.perf_counter() - start)
+            if left > 0:
+                time.sleep(left)
+    finally:
+        user32.UnregisterHotKey(None, 1)
+        if hwnd and user32.IsWindow(hwnd):
+            user32.DestroyWindow(hwnd)
+        user32.UnregisterClassW("BlackHoleWallpaper", None)
+        gdi32.DeleteObject(hbmp)
+        gdi32.DeleteDC(mem_dc)
 
 
 if __name__ == "__main__":
