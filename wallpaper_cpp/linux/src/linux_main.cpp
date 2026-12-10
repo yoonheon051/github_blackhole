@@ -12,8 +12,11 @@
 // 그리기는 Android 판과 같은 GLES 렌더러(src/gles)를 EGL 로 화면 없이 돌림 → GPU 가 있으면 GPU,
 // 없으면 Mesa llvmpipe(CPU). Python·numpy 가 필요 없음. GPU 없이 4코어에서 1920x1080 12초 영상이 약 22초
 // (그리기 18초 + 인코딩. Python 판은 그리기만 약 26초)
+#include <sys/wait.h>
+
 #include <chrono>
 #include <cmath>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -129,17 +132,23 @@ private:
 bool MakeVideo(Scene& scene, const Options& o, const std::string& path, std::string& err) {
     const int n = std::max(2, static_cast<int>(std::lround(o.fps * o.seconds)));
     const std::string tmp = path + ".part";
+    if (const fs::path dir = fs::path(path).parent_path(); !dir.empty()) {
+        std::error_code ec;
+        fs::create_directories(dir, ec);   // 없는 폴더면 gst 가 쓰지 못함
+    }
     const unsigned threads = std::max(1u, std::thread::hardware_concurrency());
     std::string q = "'";
     for (char c : tmp) q += c == '\'' ? std::string("'\\''") : std::string(1, c);
     q += "'";
-    char cmd[1024];
-    std::snprintf(cmd, sizeof(cmd),
+    char head[512];
+    std::snprintf(head, sizeof(head),
                   "gst-launch-1.0 -q fdsrc fd=0 ! rawvideoparse width=%d height=%d format=bgra framerate=%d/1 ! "
                   "videoconvert ! video/x-raw,format=I420 ! vp9enc deadline=1 cpu-used=6 end-usage=vbr "
-                  "target-bitrate=%d row-mt=true threads=%u keyframe-max-dist=%d ! webmmux ! filesink location=%s",
-                  scene.w(), scene.h(), o.fps, o.bitrate * 1000, threads, o.fps * 2, q.c_str());
-    FILE* p = popen(cmd, "w");
+                  "target-bitrate=%d row-mt=true threads=%u keyframe-max-dist=%d ! webmmux ! filesink location=",
+                  scene.w(), scene.h(), o.fps, o.bitrate * 1000, threads, o.fps * 2);
+    const std::string cmd = head + q;   // 경로가 길어도 잘리지 않게
+    // gst 가 없거나 먼저 끝나면 쓰기가 실패함. SIGPIPE 는 main 에서 무시하므로 프로세스가 죽지 않고 여기로 옴
+    FILE* p = popen(cmd.c_str(), "w");
     if (!p) {
         err = "gst-launch-1.0 을 실행하지 못함 (sudo apt install gstreamer1.0-tools gstreamer1.0-plugins-good)";
         return false;
@@ -150,8 +159,13 @@ bool MakeVideo(Scene& scene, const Options& o, const std::string& path, std::str
         scene.LoopFrame(i * o.seconds / n, o.seconds, frame);
         ok = std::fwrite(frame.data(), 4, frame.size(), p) == frame.size();
     }
-    if (pclose(p) != 0 || !ok) {
-        err = "gst-launch 인코딩 실패 (gstreamer1.0-plugins-good 의 vp9enc 가 있나요?)";
+    const int rc = pclose(p);
+    if (rc != 0 || !ok) {
+        std::error_code ec;
+        fs::remove(tmp, ec);
+        err = WIFEXITED(rc) && WEXITSTATUS(rc) == 127
+                  ? "gst-launch-1.0 이 없음 (sudo apt install gstreamer1.0-tools gstreamer1.0-plugins-good)"
+                  : "gst-launch 인코딩 실패 (gstreamer1.0-plugins-good 의 vp9enc 가 있나요?)";
         return false;
     }
     std::error_code ec;
@@ -191,6 +205,7 @@ bool Once(const Options& o, std::string& lastKey) {
     std::string err;
     if (!scene.Init(w, h, v.state, err)) {
         std::fprintf(stderr, "그리기 준비 실패: %s\n", err.c_str());
+        lastKey.clear();   // 다음에 같은 값이어도 다시 시도
         return false;
     }
     std::error_code ec;
@@ -207,6 +222,7 @@ bool Once(const Options& o, std::string& lastKey) {
         if (o.out.empty()) {
             if (!lnx::HanabiSetVideo(path, err)) {
                 std::fprintf(stderr, "%s\n", err.c_str());
+                lastKey.clear();
                 return false;
             }
             // 개요 화면·일시정지 때 보이는 정지 배경도 같은 모습으로
@@ -255,6 +271,7 @@ int Usage() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    std::signal(SIGPIPE, SIG_IGN);   // 영상 인코더(gst)가 먼저 끝나도 죽지 않고 실패로 처리
     Options o;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];

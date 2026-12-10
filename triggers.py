@@ -96,13 +96,14 @@ def mix_tint(shares):
 
 
 def pick_shares(score):
-    """언어 점수 → 섞을 언어와 비중 (합 1). 비중 큰 MIX_TOP 개 중 MIX_MIN_SHARE 이상만"""
-    known = {k: v for k, v in score.items() if k in LANG_COLORS and v > 0} or dict(score)
-    tot = sum(known.values())
+    """언어 점수 → 섞을 언어와 비중 (합 1). 색을 아는 언어 중 비중 큰 MIX_TOP 개, 그중 MIX_MIN_SHARE 이상만.
+    비중은 모르는 언어까지 합한 전체에 대해 잼 (모르는 언어가 대부분이면 작은 언어가 색을 차지하지 않게)"""
+    pos = sorted(((k, v) for k, v in score.items() if v > 0), key=lambda kv: -kv[1])
+    tot = sum(v for _, v in pos)
     if not tot:
         return {}
-    top = sorted(known.items(), key=lambda kv: -kv[1])[:MIX_TOP]
-    keep = [(k, v) for k, v in top if v / tot >= MIX_MIN_SHARE] or top[:1]
+    known = [(k, v) for k, v in pos if k in LANG_COLORS][:MIX_TOP]
+    keep = [(k, v) for k, v in known if v / tot >= MIX_MIN_SHARE] or pos[:1]   # 모르는 언어면 기본색(주황)
     s = sum(v for _, v in keep)
     return {k: v / s for k, v in keep}
 
@@ -132,7 +133,7 @@ ALL_TINTS = np.array([lang_tint(k) for k in LANG_COLORS] + [DEFAULT_TINT], np.fl
 
 def contrib_to_scale(count):
     """contribution 수 → 블랙홀 크기. 처음 몇 개에 크게 반응하도록 로그 비율"""
-    f = math.log1p(count / 2) / math.log1p(CONTRIB_FULL / 2)
+    f = math.log1p(max(count, 0) / 2) / math.log1p(CONTRIB_FULL / 2)
     f = min(max(f, 0.0), 1.0)
     return MIN_SCALE + (MAX_SCALE - MIN_SCALE) * f
 
@@ -237,7 +238,7 @@ def idle_to_heat(idle_h):
 
 def streak_to_spin(streak):
     """연속 작업 일수 → 회전 속도 배율 (1.0 ~ MAX_SPIN)"""
-    return 1.0 + (MAX_SPIN - 1.0) * min(streak, STREAK_FULL) / STREAK_FULL
+    return 1.0 + (MAX_SPIN - 1.0) * min(max(streak, 0), STREAK_FULL) / STREAK_FULL
 
 
 _CALENDAR_QUERY = """

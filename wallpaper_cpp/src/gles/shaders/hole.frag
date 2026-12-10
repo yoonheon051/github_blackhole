@@ -89,9 +89,10 @@ float FlareGlowShape(ivec2 p) {
     float halfW = min(1.0, 1.4 * scale), halfH = min(1.0, H * 2.6 * scale);
     float win = clamp((halfW - abs(q.x)) / 0.15, 0.0, 1.0) * clamp((halfH - abs(q.y)) / 0.12, 0.0, 1.0);
     if (win <= 0.0) return 0.0;
-    float ring = exp(-pow((r - H * 1.12) / (H * 0.14), 2.0))
+    float rr = (r - H * 1.12) / (H * 0.14), yy = y / 0.03;   // pow(음수, 2) 는 GLSL/HLSL 에서 정의되지 않음
+    float ring = exp(-rr * rr)
                + 0.3 * exp(-max(r - H, 0.0) / (H * 0.9)) * clamp((H * 2.3 - r) / (H * 0.9), 0.0, 1.0);
-    float diskLine = 0.6 * exp(-pow(y / 0.03, 2.0)) * exp(-abs(x) / 0.4);
+    float diskLine = 0.6 * exp(-yy * yy) * exp(-abs(x) / 0.4);
     float mask = clamp((r - H * 0.98) / (H * 0.04), 0.0, 1.0);
     float edge = clamp((1.0 - max(abs(q.x), abs(q.y))) / 0.1, 0.0, 1.0);
     return (ring + diskLine) * mask * edge * win;

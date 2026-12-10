@@ -52,6 +52,7 @@ Palette HoleController::palette() const {
 bool HoleController::NextBake(float bakedScale, float bakedKerr, float& scale, float& kerr) const {
     const float ds = target_.scale - bakedScale;
     const float dk = targetKerr() - bakedKerr;
+    if (!std::isfinite(ds) || !std::isfinite(dk)) return false;   // 이상한 값이면 굽기를 멈춤 (끝없이 다시 굽지 않게)
     if (std::abs(ds) <= 0.005f && std::abs(dk) <= 0.01f) return false;
     // 조금씩 바꾸되, 차이가 크면 서너 번 만에 닿게 한 번에 더 많이 바꿈
     const float st = std::max(kScaleStep, std::abs(ds) / 3), kst = std::max(kKerrStep, std::abs(dk) / 3);
