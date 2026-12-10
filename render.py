@@ -436,13 +436,6 @@ class BlackHoleRenderer:
             w2 += wl * wl
         return 1.0 + acc / math.sqrt(w2)
 
-    def frame(self, t, tint=DEFAULT_TINT):
-        """창 전체 크기 BGRA (premultiplied) 이미지, (픽셀 수, 4) 모양"""
-        B, G, R, a = self.compute(t, tint)
-        out = np.zeros((self.npx, 4), np.uint8)
-        out[self.act] = (np.stack([B, G, R, a], axis=1) * 255).astype(np.uint8)
-        return out
-
     @staticmethod
     def _composite(disk, ring, shadow, tint):
         """원반과 번짐의 빛을 '더해서' 하나의 빛으로 합친 뒤 그림자 위에 얹음
@@ -474,9 +467,8 @@ class BlackHoleRenderer:
         """움직이지 않는 빛의 색을 정할 각도"""
         return self._act_th
 
-    def compute(self, t, tint=DEFAULT_TINT, dyn_only=False):
-        """빛이 있는 픽셀(self.act)의 B, G, R(premultiplied), alpha 값 (0~1)
-        dyn_only=True 면 움직이는 픽셀(self.act[:n_dyn])만"""
+    def compute(self, t, tint=DEFAULT_TINT):
+        """빛이 있는 픽셀(self.act)의 B, G, R(premultiplied), alpha 값 (0~1)"""
         tw = t * SPIN_SPEED
         n = self.n_dyn
         disk = self.d_amp * self._disk_tex(tw)
@@ -494,15 +486,12 @@ class BlackHoleRenderer:
             num = c_disk * (disk * 0.55) + self._glow_col
             col = num / np.maximum(disk * 0.55 + ring * 0.72, 1e-6)
         dyn = self._composite(disk, ring, self.shadow_act[:n], col)
-        if dyn_only:
-            return dyn
         st = self.compute_static(tint)
         return tuple(np.concatenate([p_, q_]) for p_, q_ in zip(dyn, st))
 
 
-def make_space_background(w, h, cx, cy, hole_r, more_holes=()):
-    """별이 박힌 우주 배경 (BGR, 0~1 float)
-    more_holes: 다른 모니터의 블랙홀 (cx, cy, hole_r) 목록. 그 주변에도 은은한 빛을 깜"""
+def make_space_background(w, h, cx, cy, hole_r):
+    """별이 박힌 우주 배경 (BGR, 0~1 float)"""
     rng = np.random.default_rng(42)
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     d = np.hypot(xx - cx, yy - cy) / max(w, h)
@@ -514,12 +503,6 @@ def make_space_background(w, h, cx, cy, hole_r, more_holes=()):
     bg[..., 2] = 0.022 - 0.01 * d   # R
     # 블랙홀 주변 은은한 빛: 모양만 여기서 만들고, 색은 언어 색을 곱해서 나중에 칠함
     glow = (np.exp(-(d * max(w, h) / (hole_r * 3.2)) ** 2) * 0.11).astype(np.float32)
-    for mx, my, mr in more_holes:
-        dm = np.hypot(xx - mx, yy - my)
-        np.maximum(glow, (np.exp(-(dm / (mr * 3.2)) ** 2) * 0.11).astype(np.float32), out=glow)
-    for mx, my, mr in more_holes:
-        dm = np.hypot(xx - mx, yy - my)
-        np.maximum(glow, (np.exp(-(dm / (mr * 3.2)) ** 2) * 0.11).astype(np.float32), out=glow)
 
     # 희미한 성운 얼룩 (저해상도 노이즈를 키워서 사용)
     s = 24

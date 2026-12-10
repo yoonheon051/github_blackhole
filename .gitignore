@@ -1,7 +1,6 @@
 # numpy bundled locally (reinstall: python -m pip install --target _lib numpy)
 _lib/
 # runtime status written every minute
-status.txt
 __pycache__/
 *.pyc
 dist/

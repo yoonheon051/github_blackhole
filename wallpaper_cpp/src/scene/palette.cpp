@@ -28,8 +28,8 @@ constexpr LangColor kLangColors[] = {
 };
 static_assert(std::size(kLangColors) + 1 == kLangSlots, "언어 표와 kLangSlots 가 다름");
 
-constexpr int kContribFull = 70;
-constexpr float kMinScale = 0.55f, kMaxScale = 1.0f;
+constexpr int kContribFull = phys::CONTRIB_FULL;
+constexpr float kMinScale = static_cast<float>(phys::MIN_SCALE), kMaxScale = static_cast<float>(phys::MAX_SCALE);
 
 int LangIndex(const std::string& lang) {
     for (size_t i = 0; i < std::size(kLangColors); ++i) {

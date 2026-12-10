@@ -65,7 +65,7 @@ def main():
     heat = round(tg.idle_to_heat(a.idle) * 50) / 50
     palette = render.cool_palette(tg.lang_palette(shares), heat)
     dim = render.cool_dim(heat)
-    tint = np.array(render.palette_avg(palette), np.float32) * dim   # blackhole.py: hole.tint * dim
+    tint = np.array(render.palette_avg(palette), np.float32) * dim   # 배경 빛 색 × 식은 정도
 
     # Python: 블랙홀 + 효과
     r = render.BlackHoleRenderer(a.size, scale, spin=kerr)

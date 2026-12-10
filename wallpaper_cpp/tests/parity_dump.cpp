@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-#include "github_values.h"
+#include "github/github_calc.h"
 #include "physics/blackhole_model.h"
 #include "scene/effects.h"
 #include "scene/palette.h"
@@ -91,15 +91,15 @@ int Calc() {
                 if (eq != std::string::npos) score.emplace_back(kv.substr(0, eq), std::atof(kv.c_str() + eq + 1));
             }
             std::string out;
-            for (const auto& [k, w] : bh::lnx::PickShares(score)) {
+            for (const auto& [k, w] : bh::PickShares(score)) {
                 char b[64];
                 std::snprintf(b, sizeof(b), "=%.7f;", static_cast<double>(w));
                 out += k + b;
             }
             std::printf("%s\n", out.c_str());
         } else if (op == "streak") {
-            const int today = bh::lnx::LocalToday();
-            std::vector<bh::lnx::DayCount> cal;
+            const int today = bh::LocalToday();
+            std::vector<bh::DayCount> cal;
             std::stringstream s2(arg);
             for (std::string kv; std::getline(s2, kv, ',');) {
                 const size_t c = kv.find(':');
@@ -107,7 +107,7 @@ int Calc() {
             }
             int streak = 0;
             float idle = 0;
-            bh::lnx::StreakAndIdle(cal, today, static_cast<double>(std::time(nullptr)), streak, idle);
+            bh::StreakAndIdle(cal, today, static_cast<double>(std::time(nullptr)), streak, idle);
             std::printf("%d %.4f\n", streak, static_cast<double>(idle));
         } else {
             std::printf("?\n");

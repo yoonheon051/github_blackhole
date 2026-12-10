@@ -1,7 +1,7 @@
 """C++ 판 블랙홀이 Python 판(render.py)과 같은 모습인지 비교
 
 같은 조건(언어·contribution·스트릭·쉰 시간·크기·시각)으로
-  - Python: render.BlackHoleRenderer(...).compute(...)  (배경화면 blackhole.py 와 같은 계산)
+  - Python: render.BlackHoleRenderer(...).compute(...)  (리눅스 배경화면 blackhole_linux.py 와 같은 계산)
   - C++   : blackhole.exe --snapshot ... --black
 를 검은 배경 위에 그려 픽셀 차이를 재고, 나란히 놓은 그림과 차이 그림을 저장한다.
 
@@ -47,7 +47,7 @@ def main():
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
 
-    # Python 판과 같은 방식으로 값 정하기 (triggers.py / blackhole.py HoleController)
+    # Python 판과 같은 방식으로 값 정하기 (triggers.py / C++ HoleController 의 목표값)
     shares = tg.parse_langs(a.lang)
     scale = tg.contrib_to_scale(a.contrib)
     spin = tg.streak_to_spin(a.streak)

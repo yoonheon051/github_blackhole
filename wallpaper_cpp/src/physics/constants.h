@@ -1,5 +1,6 @@
 #pragma once
-// render.py 위쪽 설정값과 같아야 함. 바꿀 때는 render.py 도 같이 바꿀 것 (프로필 GIF 와 같은 모습 유지)
+// render.py·triggers.py 위쪽 설정값과 같아야 함 (프로필 GIF 와 같은 모습 유지).
+// 셰이더(gfx/shaders/hole.hlsl, gles/shaders/hole.frag)에 적힌 같은 이름의 값까지 tests/check_parity.py 가 CI 에서 확인함
 #include <cmath>
 
 namespace bh::phys {
@@ -27,7 +28,14 @@ constexpr double COOL_DIM = 0.5;
 constexpr int TEX_R = 256, TEX_P = 1024, TEX_LEVELS = 5;
 
 // triggers.py
-constexpr double MAX_SPIN = 1.6;       // 가장 빠를 때 회전 속도 배율
+constexpr int CONTRIB_DAYS = 7;          // contribution 을 셀 기간 (일)
+constexpr int CONTRIB_FULL = 70;         // 이 수에 닿으면 최대 크기
+constexpr double MIN_SCALE = 0.55, MAX_SCALE = 1.0;
+constexpr int LANG_FALLBACK_DAYS = 30;   // 색: 최근 CONTRIB_DAYS 일에 언어를 모르면 이 기간으로 봄
+constexpr int MIX_TOP = 3;               // 색을 섞을 최대 언어 수
+constexpr double MIX_MIN_SHARE = 0.12;   // 이보다 비중이 작은 언어는 섞지 않음
+constexpr double GITHUB_POLL_S = 15 * 60;
+constexpr double MAX_SPIN = 1.6;         // 가장 빠를 때 회전 속도 배율
 constexpr int STREAK_FULL = 14;
 constexpr double COOL_START_H = 24, COOL_FULL_H = 24 * 7;
 

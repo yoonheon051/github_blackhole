@@ -1,4 +1,4 @@
-// 블랙홀 한 프레임 (render.py BlackHoleRenderer.compute + blackhole.py MonitorHole.draw 를 옮긴 것)
+// 블랙홀 한 프레임 (render.py BlackHoleRenderer.compute + 예전 blackhole.py MonitorHole.draw 를 옮긴 것)
 // 무거운 빛 길 계산은 C++ 가 켤 때 미리 해서 텍스처로 넘겨 줌 (physics/blackhole_model.cpp).
 // 여기서는 매 프레임 바뀌는 것만: 원반 무늬 회전, 언어 색 섞기, 합성, 별빛이 휜 배경 위에 얹기
 #include "common.hlsli"
@@ -11,6 +11,7 @@ Texture2DArray<float> gDiskTex : register(t3);  // 원반 무늬 [장][단계·�
 static const float FLOW_PERIOD = 9.0;
 static const float MIX_SHARPNESS = 2.5;
 static const int TEX_P = 1024;
+static const float HORIZON = 0.24;   // 그림자 반지름 (창 반지름 대비)
 
 float3 PaletteColor(float angle) {
     // 언어마다 비중만큼 원반 둘레를 나눠 맡고, 경계에서 부드럽게 섞임 (render.py palette_colors)
@@ -71,7 +72,7 @@ float3 LensedBackground(int2 p) {
 
 float FlareGlowShape(int2 p) {
     // 플레어 주변 빛: 빛 고리 + 원반 안쪽 선 (effects.py _glow_shape, 원반 선 방향으로 길쭉한 칸 안)
-    static const float H = 0.24;   // HORIZON
+    const float H = HORIZON;
     float scale = gFxGlow.a;
     float c = (gSize - 1) * 0.5;
     float2 q = (float2(p) - c) / c;   // 그림 좌표 (-1 ~ 1). 블랙홀 기울기(ROLL_DEG)는 0
@@ -118,7 +119,7 @@ float3 Hole(int2 p) {
     float3 rgb = saturate(saturate(col * k + hot) * aLight);
     float a = saturate(aLight + (1 - aLight) * shadow);
 
-    // blackhole.py MonitorHole.draw: 블랙홀 빛 × 밝기 + 배경 × (1 − 불투명도)
+    // 블랙홀 빛 × 밝기 + 배경 × (1 − 불투명도)
     return rgb * gDim + (1 - a) * bg;
 }
 

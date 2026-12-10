@@ -3,7 +3,7 @@
 //
 // 실행 옵션
 //   --window          바탕화면 대신 보통 창에 그림 (개발·확인용, 창을 닫으면 끝)
-//   --lang 언어:비중   색 지정 (예: Python:3,Kotlin:1). 없으면 Python 판이 저장한 state.json
+//   --lang 언어:비중   색 지정 (예: Python:3,Kotlin:1). 없으면 지난번에 저장한 state.json
 //   --contrib N       최근 7일 contribution 수 (크기). 없으면 state.json
 //   --fps N           기본 품질의 초당 프레임 (기본 30)
 //   --force-warp      GPU 대신 WARP(CPU)로 그림 (GPU 없는 PC 흉내)
@@ -51,7 +51,7 @@
 namespace bh {
 namespace {
 
-constexpr float kSizeRatio = 0.8f;   // 모니터 높이 대비 블랙홀 그림 크기 (blackhole.py SIZE_RATIO)
+constexpr float kSizeRatio = 0.8f;   // 모니터 높이 대비 블랙홀 그림 크기 (blackhole_linux.py SIZE_RATIO 와 같은 뜻)
 constexpr int kHotkeyId = 1;
 constexpr int kCrashLimit = 5;       // 10분 안에 이만큼 실패하면 포기 (계속 죽으면서 CPU 쓰지 않게)
 
@@ -279,10 +279,6 @@ void SleepUntil(HANDLE timer, double seconds) {
 }
 
 enum class End { Quit, Restart, Fail };
-
-double UnixNow() {
-    return static_cast<double>(std::time(nullptr));
-}
 
 // ---------------- 깃허브 상태 ----------------
 // 옵션으로 지정한 값은 고정

@@ -10,9 +10,8 @@
 - login 없이 부르면 로그인한 본인(viewer) 기준: 비공개 저장소·비공개 contribution 까지 셈
 - login 을 주면 그 사용자의 공개 정보 기준 (GitHub Actions 기본 토큰으로도 동작)
 
-백그라운드 스레드가 주기적으로 값을 갱신하고, 화면 쪽은 target_weights / target_scale 만 읽어 갑니다.
+새 커밋·PR 머지·릴리스 감시와 사건 효과는 Windows 배경화면(wallpaper_cpp/src/github/triggers.*)에만 있습니다.
 """
-import collections
 import datetime as dt
 import json
 import math
@@ -20,12 +19,10 @@ import os
 import shutil
 import subprocess
 import sys
-import threading
-import time
 
 import numpy as np
 
-from render import DEFAULT_TINT, palette_avg
+from render import DEFAULT_TINT
 
 # ---------------- 설정 ----------------
 CONTRIB_DAYS = 7              # contribution 을 셀 기간 (일)
@@ -35,14 +32,11 @@ GITHUB_POLL_S = 15 * 60       # 깃허브 확인 주기 (초)
 LANG_FALLBACK_DAYS = 30       # 색: 최근 CONTRIB_DAYS 일에 언어를 알 수 있는 contribution 이 없으면 이 기간으로 봄
 MIX_TOP = 3                   # 색을 섞을 때 비중 큰 언어 몇 개까지 쓸지
 MIX_MIN_SHARE = 0.12          # 이보다 비중이 작은 언어는 섞지 않음 (색이 탁해지지 않게)
-WATCH_POLL_S = 60             # 새 커밋·PR 머지·릴리스 확인 주기 (초)
-WATCH_REPOS = 10              # 최근 푸시한 저장소 몇 개를 지켜볼지
 COOL_START_H = 24             # 마지막 활동 뒤 이 시간(시간)이 지나면 식기 시작
 COOL_FULL_H = 24 * 7          # 이 시간이 지나면 완전히 식음
 STREAK_FULL = 14              # 스트릭이 이 날 수에 닿으면 가장 빨리 돎
 MAX_SPIN = 1.6                # 가장 빠를 때 회전 속도 배율
-STATUS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "status.txt")
-# 마지막으로 확인한 깃허브 값. 다음에 켤 때 이 값으로 바로 시작해서, 작은 기본 블랙홀에서 커지는 과정을 건너뜀
+# Windows 배경화면(C++)이 마지막으로 확인한 깃허브 값을 저장하는 곳 (wallpaper_cpp/tests/compare_triggers.py 가 읽음)
 STATE_FILE = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".cache"),
                           "github_blackhole", "state.json")
 
@@ -88,11 +82,6 @@ def weights_palette(w):
 def lang_palette(shares):
     """{언어: 비중} → 팔레트. 언어마다 비중만큼 원반 둘레를 맡아 같이 돌며 섞임"""
     return weights_palette(lang_weights(shares))
-
-
-def mix_tint(shares):
-    """{언어: 비중} → 빛처럼 섞은 한 가지 색 (배경 은은한 빛에 씀)"""
-    return palette_avg(lang_palette(shares))
 
 
 def pick_shares(score):
@@ -288,228 +277,3 @@ def streak_and_idle(calendar, today=None):
         end = dt.datetime.combine(last + dt.timedelta(days=1), dt.time())
         idle = max((dt.datetime.now() - end).total_seconds() / 3600, 0.0)
     return streak, idle
-
-
-def _parse_time(s):
-    return dt.datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
-
-
-class RepoWatcher:
-    """최근 푸시한 저장소들을 지켜보다가 새 커밋·PR 머지·릴리스를 찾아 사건으로 알려 줌
-    (깃허브 이벤트 피드는 몇 시간씩 늦을 때가 있어서, 저장소의 pushed_at 을 직접 봄)
-    처음 볼 때는 지금 상태를 기준으로만 기억하고, 그 뒤에 생긴 것만 사건으로 침"""
-
-    def __init__(self):
-        self.login = None
-        self.started = dt.datetime.now(dt.timezone.utc)
-        self.pushed = {}      # 저장소 → 마지막으로 본 pushed_at
-        self.seen = {}        # 저장소 → 이미 본 커밋 sha / PR 번호 / 릴리스 id
-
-    def _baseline(self, name):
-        seen = set()
-        for c in _gh("api", f"repos/{name}/commits?per_page=50"):
-            seen.add(c["sha"])
-        for p in _gh("api", f"repos/{name}/pulls?state=closed&sort=updated&direction=desc&per_page=10"):
-            seen.add(f"pr{p['number']}")
-        for r in _gh("api", f"repos/{name}/releases?per_page=5"):
-            seen.add(f"rel{r['id']}")
-        self.seen[name] = seen
-
-    def poll(self):
-        """새로 생긴 사건 목록 [(종류, 세기)]. 종류: 'commit'(세기=커밋 수), 'merge', 'release', 'repo'"""
-        if self.login is None:
-            self.login = _gh("api", "user")["login"]
-        out = []
-        for repo in _gh("api", f"user/repos?sort=pushed&per_page={WATCH_REPOS}"):
-            name, pushed = repo["full_name"], repo.get("pushed_at")
-            if name not in self.pushed:
-                self.pushed[name] = pushed
-                created = _parse_time(repo.get("created_at"))
-                if created and created > self.started:   # 실행 중에 새로 만든 저장소
-                    out.append(("repo", 1))
-                    self.seen[name] = set()
-                else:
-                    self._baseline(name)
-                continue
-            if pushed == self.pushed[name]:
-                continue
-            self.pushed[name] = pushed
-            out.extend(self._changes(name))
-        return out
-
-    def _changes(self, name):
-        seen = self.seen.setdefault(name, set())
-        out = []
-        mine = 0
-        for c in _gh("api", f"repos/{name}/commits?per_page=50"):
-            if c["sha"] in seen:
-                continue
-            seen.add(c["sha"])
-            who = {(c.get("author") or {}).get("login"), (c.get("committer") or {}).get("login")}
-            if self.login in who:
-                mine += 1
-        for p in _gh("api", f"repos/{name}/pulls?state=closed&sort=updated&direction=desc&per_page=10"):
-            key = f"pr{p['number']}"
-            if key not in seen:
-                seen.add(key)
-                if p.get("merged_at"):
-                    out.append(("merge", 1))
-        for r in _gh("api", f"repos/{name}/releases?per_page=5"):
-            key = f"rel{r['id']}"
-            if key not in seen:
-                seen.add(key)
-                if not r.get("draft"):
-                    out.append(("release", 1))
-        # 기본 브랜치가 아닌 곳에 푸시하면 새 커밋이 안 보이지만, 무언가 올라온 건 맞으니 하나로 침
-        out.insert(0, ("commit", max(mine, 1)))
-        return out
-
-
-class Triggers:
-    def __init__(self, lang_override=None, contrib_override=None, demo=False,
-                 streak_override=None, idle_override=None, today_override=None):
-        """lang_override: 'Kotlin' 또는 'Python:3,Kotlin:1' 처럼 지정하면 깃허브 대신 그 색을 씀
-        demo: 깃허브 대신 몇 초마다 가짜 사건(커밋·머지·릴리스)을 일으킴 (효과 확인용)"""
-        saved = self._load_state()
-        self.langs = parse_langs(lang_override) if lang_override is not None else saved.get("langs", {})
-        self.contrib = contrib_override if contrib_override is not None else saved.get("contrib", 0)
-        self.target_weights = lang_weights(self.langs)
-        self.target_scale = contrib_to_scale(self.contrib)
-        self._lang_fixed = lang_override is not None
-        self._contrib_fixed = contrib_override is not None
-        self.streak = streak_override if streak_override is not None else saved.get("streak", 0)
-        self.idle_h = idle_override if idle_override is not None else saved.get("idle_h", 0.0)
-        self._streak_fixed = streak_override is not None
-        self._idle_fixed = idle_override is not None
-        self.target_heat = idle_to_heat(self.idle_h)
-        self.target_spin = streak_to_spin(self.streak)
-        self.today_contrib = (today_override if today_override is not None   # 오늘 contribution 수
-                              else saved.get("today", 0) if saved.get("date") == dt.date.today().isoformat() else 0)
-        self._today_fixed = today_override is not None
-        self.events = collections.deque(maxlen=50)   # 화면 쪽이 꺼내 가는 사건 [(종류, 세기)]
-        self.last_event = ""
-        self.demo = demo
-        self._refresh = threading.Event()
-        self._errs = {}
-
-    def _load_state(self):
-        """지난번 값 (없거나 깨졌으면 빈 dict). 쉰 시간은 저장한 뒤 지난 시간만큼 늘림"""
-        try:
-            with open(STATE_FILE, encoding="utf-8") as f:
-                st = json.load(f)
-            if st.get("idle_h", 0) > 0:
-                st["idle_h"] += max(time.time() - st.get("saved_at", time.time()), 0) / 3600
-            return st
-        except (OSError, ValueError):
-            return {}
-
-    def _save_state(self):
-        try:
-            os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
-            with open(STATE_FILE + ".tmp", "w", encoding="utf-8") as f:
-                json.dump({"langs": self.langs, "contrib": self.contrib, "streak": self.streak,
-                           "idle_h": self.idle_h, "today": self.today_contrib,
-                           "date": dt.date.today().isoformat(), "saved_at": time.time()}, f)
-            os.replace(STATE_FILE + ".tmp", STATE_FILE)
-        except OSError:
-            pass
-
-    def start(self):
-        threading.Thread(target=self._loop, daemon=True).start()
-        target = self._demo_loop if self.demo else self._watch_loop
-        threading.Thread(target=target, daemon=True).start()
-        return self
-
-    def pop_events(self):
-        out = []
-        while self.events:
-            out.append(self.events.popleft())
-        return out
-
-    def _push(self, kind, n):
-        self.events.append((kind, n))
-        self.last_event = f"{time.strftime('%H:%M')} {kind}" + (f" x{n}" if n > 1 else "")
-        if not self._idle_fixed:   # 방금 활동했으니 다시 뜨거워짐
-            self.idle_h = 0.0
-            self.target_heat = 1.0
-
-    def _loop(self):
-        while True:
-            errs = []
-            if not self._contrib_fixed:
-                try:
-                    self.contrib = github_contributions()
-                    self.target_scale = contrib_to_scale(self.contrib)
-                except Exception as e:  # noqa: BLE001  실패해도 블랙홀은 계속 돌아가게
-                    errs.append(f"contribution 확인 실패: {e}")
-            if not self._lang_fixed:
-                try:
-                    langs = github_languages()
-                    if langs:
-                        self.langs = langs
-                        self.target_weights = lang_weights(langs)
-                except Exception as e:  # noqa: BLE001
-                    errs.append(f"언어 확인 실패: {e}")
-            if not (self._streak_fixed and self._idle_fixed and self._today_fixed):
-                try:
-                    cal = github_calendar()
-                    streak, idle = streak_and_idle(cal)
-                    if not self._today_fixed:
-                        self.today_contrib = dict(cal).get(dt.date.today(), 0)
-                    if not self._streak_fixed:
-                        self.streak = streak
-                        self.target_spin = streak_to_spin(streak)
-                    if not self._idle_fixed:
-                        self.idle_h = idle
-                        self.target_heat = idle_to_heat(idle)
-                except Exception as e:  # noqa: BLE001
-                    errs.append(f"스트릭 확인 실패: {e}")
-            self._errs["main"] = "; ".join(errs)
-            if not errs and not (self._lang_fixed or self._contrib_fixed or self._streak_fixed
-                                 or self._idle_fixed or self._today_fixed):
-                self._save_state()     # 테스트 옵션으로 띄운 값은 저장하지 않음
-            self._log()
-            self._refresh.wait(GITHUB_POLL_S)   # 새 사건이 생기면 바로 다시 확인
-            self._refresh.clear()
-
-    def _watch_loop(self):
-        watcher = RepoWatcher()
-        while True:
-            try:
-                found = watcher.poll()
-                for kind, n in found:
-                    self._push(kind, n)
-                if found:
-                    self._log()
-                    # contribution 수는 조금 늦게 반영돼서 잠깐 기다렸다가 크기·색·스트릭을 다시 확인
-                    threading.Timer(45, self._refresh.set).start()
-                self._errs["watch"] = ""
-            except Exception as e:  # noqa: BLE001
-                self._errs["watch"] = f"사건 확인 실패: {e}"
-            time.sleep(WATCH_POLL_S)
-
-    def _demo_loop(self):
-        """효과 확인용: 커밋 몇 개 → 머지 → 커밋 → 릴리스 순서로 계속 반복"""
-        script = [(3, ("commit", 3)), (7, ("merge", 1)), (6, ("commit", 1)), (5, ("commit", 6)),
-                  (9, ("release", 1)), (8, None)]
-        while True:
-            for wait, ev in script:
-                time.sleep(wait)
-                if ev:
-                    self._push(*ev)
-
-    def _log(self):
-        line = (f"{time.strftime('%Y-%m-%d %H:%M:%S')}  언어: {describe_langs(self.langs)}  "
-                f"최근 {CONTRIB_DAYS}일 contribution: {self.contrib}  크기: {self.target_scale:.2f}  "
-                f"오늘 contribution: {self.today_contrib}  스트릭: {self.streak}일 (회전 x{self.target_spin:.2f})  "
-                f"쉰 시간: {self.idle_h:.0f}시간 (열기 {self.target_heat:.2f})")
-        if self.last_event:
-            line += f"  마지막 사건: {self.last_event}"
-        err = "; ".join(e for e in self._errs.values() if e)
-        if err:
-            line += f"  ({err})"
-        try:
-            with open(STATUS_FILE, "w", encoding="utf-8") as f:
-                f.write(line + "\n")
-        except OSError:
-            pass

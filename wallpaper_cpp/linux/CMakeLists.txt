@@ -37,6 +37,7 @@ add_library(bh_core STATIC
     ${BH_SRC}/scene/state_source.cpp
     ${BH_SRC}/common/json.cpp
     ${BH_SRC}/github/contrib_languages.cpp
+    ${BH_SRC}/github/github_calc.cpp
     ${BH_SRC}/gles/gles_renderer.cpp
     ${BH_SRC}/gles/live_scene.cpp
 )
@@ -67,15 +68,9 @@ get_filename_component(BH_REPO_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../.. ABSOLUTE)
 target_compile_definitions(blackhole_linux PRIVATE BH_REPO_DIR="${BH_REPO_DIR}")
 
 # 시험 (CI 에서 씀): Python 판과 수치 비교용 (tests/check_parity.py)
-add_executable(bh_parity_dump
-    ../tests/parity_dump.cpp
-    src/github_values.cpp
-    src/gnome.cpp
-)
-target_include_directories(bh_parity_dump PRIVATE src)
-target_link_libraries(bh_parity_dump PRIVATE bh_core CURL::libcurl)
+add_executable(bh_parity_dump ../tests/parity_dump.cpp)
+target_link_libraries(bh_parity_dump PRIVATE bh_core)
 target_compile_options(bh_parity_dump PRIVATE -Wall -Wextra)
-target_compile_definitions(bh_parity_dump PRIVATE BH_REPO_DIR="${BH_REPO_DIR}")
 
 # Android 라이브 배경화면 엔진(WallpaperEngine)을 창 대신 pbuffer 로 시험 (android/app/src/main/cpp/tests)
 get_filename_component(BH_ANDROID_CPP ${CMAKE_CURRENT_SOURCE_DIR}/../../android/app/src/main/cpp ABSOLUTE)
