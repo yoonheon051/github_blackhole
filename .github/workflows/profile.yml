@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["render.py", "triggers.py", "tools/make_profile.py", ".github/workflows/profile.yml"]
+    paths: ["render.py", "triggers.py", "tools/make_profile.py", "requirements.txt", ".github/workflows/profile.yml"]
 
 permissions:
   contents: write
@@ -29,7 +29,7 @@ jobs:
         with:
           python-version: "3.13"
 
-      - run: pip install numpy pillow
+      - run: pip install -r requirements.txt
 
       - name: GIF 만들기
         env:

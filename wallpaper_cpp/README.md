@@ -204,6 +204,12 @@ python3 wallpaper_cpp/tests/compare_python.py --exe build_linux/blackhole_gles_s
 python3 wallpaper_cpp/tests/compare_effects.py --exe build_linux/blackhole_gles_snapshot --out /tmp/bh_fx
 ```
 
+픽셀 비교와 별도로, `check_parity.py`는 그림이 아니라 계산 결과(배열·빛 점 목록)를 원소마다 비교하고 허용 오차를 넘으면 실패로 끝난다. PR마다 CI(`.github/workflows/ci.yml`)가 돌린다.
+
+```bash
+python3 wallpaper_cpp/tests/check_parity.py build_linux/bh_parity_dump
+```
+
 | 조건 | D3D11 | GLES 3.0 |
 |---|---|---|
 | Python 85%·Kotlin 15%, contribution 39, 스트릭 105일, 864px | 57.2 dB | 57.4 dB |
@@ -251,6 +257,8 @@ src/
    ├─ effects.*                사건 효과 → 빛 점 목록 (effects.py HoleEffects)
    └─ quality.*                품질 단계
 linux/                         리눅스 빌드 (blackhole_linux: GNOME 배경화면, GLES 스냅숏 도구)
+tests/check_parity.py          Python 판과 배열·목록을 수치로 비교 (빛 길 표, 원반 무늬, 사건 효과, 깃허브 값 계산). CI 가 돌림
+tests/parity_dump.cpp          check_parity.py 가 부르는 C++ 쪽 (리눅스 빌드의 bh_parity_dump)
 tests/compare_python.py        Python 판과 픽셀 비교
 tests/compare_effects.py       사건 효과를 Python 판과 픽셀 비교 (같은 난수로)
 tests/compare_triggers.py      깃허브 값을 Python 판과 비교

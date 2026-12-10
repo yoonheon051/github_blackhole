@@ -1,0 +1,94 @@
+# 바뀐 코드가 빌드되고, C++ 판이 Python 판(render.py·effects.py·triggers.py)과 같은 값을 내는지 확인
+# - linux  : 리눅스 C++ 빌드(경고도 실패), Python 판과 수치 비교, Android 엔진 시험(pbuffer), 짧은 영상·정지 그림
+# - windows: blackhole.exe 빌드 (릴리스에 올리지 않음. 올리기는 wallpaper_exe.yml)
+# - android: 라이브 배경화면 APK 빌드
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 패키지
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cmake ninja-build g++ libegl-dev libgles-dev libegl-mesa0 \
+            libcurl4-openssl-dev zlib1g-dev gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+
+      - name: 빌드 (경고가 있으면 실패)
+        run: |
+          cmake -S wallpaper_cpp/linux -B build_linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-Werror
+          cmake --build build_linux
+
+      - name: Python 판과 수치 비교
+        run: python wallpaper_cpp/tests/check_parity.py build_linux/bh_parity_dump
+
+      - name: Android 엔진 시험 (창 대신 pbuffer, 소프트웨어 GPU)
+        env:
+          EGL_PLATFORM: surfaceless
+        run: build_linux/bh_host_engine_test
+
+      - name: 정지 그림·짧은 영상 (깃허브 조회 없이)
+        env:
+          EGL_PLATFORM: surfaceless
+        run: |
+          fixed="--lang Python:3,Kotlin:1 --contrib 12 --streak 3 --idle 2 --today 1"
+          mkdir -p out
+          build_linux/blackhole_gles_snapshot --snapshot out/snapshot.bmp
+          build_linux/blackhole_linux --video --out out/loop.webm --size 320x180 --seconds 1 --fps 6 $fixed
+          test -s out/snapshot.bmp && test -s out/loop.webm
+          ls -la out
+
+      - name: Python 문법 확인
+        run: python -m py_compile render.py effects.py triggers.py blackhole_linux.py tools/make_profile.py
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 빌드
+        shell: pwsh
+        run: |
+          cmake -S wallpaper_cpp -B build -A x64
+          if ($LASTEXITCODE -ne 0) { throw "cmake 설정 실패" }
+          cmake --build build --config Release
+          if ($LASTEXITCODE -ne 0) { throw "빌드 실패" }
+          Get-Item build/Release/blackhole.exe | Select-Object Name, Length
+
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: NDK·CMake (build.gradle.kts 와 같은 판)
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" "cmake;3.22.1" > /dev/null
+      - name: APK 빌드
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blackhole-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 7
