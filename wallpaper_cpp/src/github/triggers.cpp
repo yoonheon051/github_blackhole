@@ -1,12 +1,12 @@
 #include "github/triggers.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <map>
 
 #include "common/log.h"
+#include "github/contrib_languages.h"
 
 namespace bh {
 namespace {
@@ -14,7 +14,7 @@ namespace {
 // triggers.py 설정값
 constexpr int CONTRIB_DAYS = 7;
 constexpr double GITHUB_POLL_S = 15 * 60;
-constexpr double GITHUB_DAYS = 14;
+constexpr int LANG_FALLBACK_DAYS = 30;
 constexpr size_t MIX_TOP = 3;
 constexpr double MIX_MIN_SHARE = 0.12;
 constexpr double WATCH_POLL_S = 60;
@@ -313,25 +313,22 @@ void GithubTriggers::MainCheck() {
 
     std::optional<LangShares> langs;
     if (!fixed_.langs) {
-        // 최근 푸시한 저장소들의 주 언어별 비중 (최근일수록 큰 가중치)
-        err.clear();
-        const auto repos = client_.Api("user/repos?sort=pushed&per_page=20", err);
-        if (IsArray(repos)) {
-            std::vector<std::pair<std::string, double>> score;
-            for (const auto& repo : repos->arr) {
-                const std::string lang = repo.Str("language");
-                const auto pushed = ParseIsoUtc(repo.Str("pushed_at"));
-                if (lang.empty() || !pushed) continue;
-                const double age = (now - *pushed) / 86400.0;
-                if (age > GITHUB_DAYS) continue;
-                auto it = std::find_if(score.begin(), score.end(), [&](const auto& kv) { return kv.first == lang; });
-                if (it == score.end()) score.emplace_back(lang, std::exp(-age / 3));
-                else it->second += std::exp(-age / 3);
+        // 최근 7일 동안 내가 한 contribution(커밋·이슈·PR·리뷰)의 저장소 주 언어별 비중 (크기와 같은 기간·기준)
+        // 그 기간에 언어를 알 수 있는 contribution 이 없으면 30일로 보고, 그래도 없으면 원래 색을 그대로 둠
+        for (const int days : {CONTRIB_DAYS, LANG_FALLBACK_DAYS}) {
+            err.clear();
+            const auto d = client_.Graphql(kContribLanguagesQuery,
+                                           {{"from", IsoUtc(now - days * 86400.0)}, {"to", IsoUtc(now)}}, err);
+            const json::Value* c = d ? Path(&*d, {"data", "viewer", "contributionsCollection"}) : nullptr;
+            if (!c || c->type != json::Value::Type::Object) {
+                errs.push_back("언어 확인 실패: " + (err.empty() ? std::string("응답 모양이 다름") : err));
+                break;
             }
-            LangShares shares = PickShares(score);
-            if (!shares.empty()) langs = std::move(shares);
-        } else {
-            errs.push_back("언어 확인 실패: " + (err.empty() ? std::string("응답 모양이 다름") : err));
+            LangShares shares = PickShares(ContributionLanguageScores(*c));
+            if (!shares.empty()) {
+                langs = std::move(shares);
+                break;
+            }
         }
     }
 

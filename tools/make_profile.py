@@ -1,6 +1,6 @@
 """깃허브 프로필(README)용 움직이는 블랙홀 GIF + 폰 배경화면·위젯 이미지 만들기
 
-- 색: 최근 푸시한 저장소들의 언어 비중대로 섞은 색, 크기: 최근 7일 contribution 수 (triggers.py 와 같은 기준)
+- 색: 최근 7일 동안 contribution 을 남긴 저장소들의 언어 비중대로 섞은 색, 크기: 최근 7일 contribution 수 (triggers.py 와 같은 기준)
 - 강착원반이 도는 모습을 이음매 없이 반복되는 GIF 로 저장
 - 같은 폴더의 phone/ 에 폰 배경화면(wallpaper.png)과 위젯 이미지(widget.png, widget_wide.png)도 저장
 
