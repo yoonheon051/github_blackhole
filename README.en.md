@@ -108,6 +108,24 @@ run_blackhole.bat
 
 Test options: `pythonw blackhole.py --lang Python:3,Kotlin:2 --contrib 40`, `--demo` (fake commits, merges and releases every few seconds), `--streak 10`, `--today 8`, `--idle 168` (fully cooled), `--overlay` (floats above all windows, click-through), `--bench`.
 
+## Linux live wallpaper (Ubuntu 24.04 GNOME)
+
+GNOME on Wayland doesn't let apps sit behind the desktop icons, so `blackhole.py` doesn't run there. `blackhole_linux.py` uses the same renderer instead:
+
+- `python3 blackhole_linux.py` draws one still at your monitor resolution and sets it as the GNOME background.
+- `python3 blackhole_linux.py --video` renders a seamless 12-second loop (WebM/VP9, encoded with GStreamer, no ffmpeg) and sets it as the video of the [Hanabi](https://github.com/jeffshee/gnome-ext-hanabi) live wallpaper extension. Use Hanabi's `gnome-46` branch on Ubuntu 24.04.
+- Add `--loop` to re-check GitHub every 15 minutes. With `--video` the loop is only re-rendered when language, size, streak or cooling changes (about 50 s at 1080p).
+- With a logged-in `gh` it reads your data directly (private contributions, streak, idle time). Without `gh` it reads `status.json` from the `output` branch (languages and 7-day contributions only).
+- `--restore` puts your original background back.
+
+```bash
+sudo apt install python3-numpy python3-pil gstreamer1.0-plugins-good libgtk-4-media-gstreamer
+python3 blackhole_linux.py --video
+gnome-extensions enable hanabi-extension@jeffshee.github.io   # on Wayland, log out and back in first
+```
+
+See [section 7.1 of the Korean README](README.md#71-리눅스-우분투-2404-gnome) for installing Hanabi without meson and a systemd user service for auto-refresh. Activity effects (commits, merges, releases, today's light) are Windows-only.
+
 ## Local preview
 
 ```bash
@@ -123,6 +141,7 @@ python tools/make_profile.py --login <you> --out dist/blackhole.gif   # real dat
 | `render.py` | Black hole and space background renderer (numpy only) |
 | `triggers.py` | GitHub languages → colors, 7-day contributions → size |
 | `blackhole.py` | Windows wallpaper / overlay modes |
+| `blackhole_linux.py` | Linux (GNOME) wallpaper: still background or a looping video for Hanabi |
 | `tools/make_profile.py` | Profile GIF + phone images |
 | `.github/workflows/profile.yml` | Regenerates everything every 6 hours into the `output` branch |
 
