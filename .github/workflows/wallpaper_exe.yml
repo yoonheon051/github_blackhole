@@ -1,0 +1,51 @@
+# Windows 배경화면(C++ 판) blackhole.exe 를 빌드해서 'wallpaper' 릴리스에 올림
+# - Visual Studio 없이도 릴리스에서 exe 하나만 받아 쓸 수 있게
+# - wallpaper_cpp/ 가 바뀌면 다시 빌드, Actions 탭에서 직접 돌릴 수도 있음
+name: wallpaper exe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["wallpaper_cpp/**", ".github/workflows/wallpaper_exe.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wallpaper-exe
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 빌드
+        shell: pwsh
+        run: |
+          cmake -S wallpaper_cpp -B build -A x64
+          cmake --build build --config Release
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item build/Release/blackhole.exe dist/blackhole.exe
+          Get-Item dist/blackhole.exe | Select-Object Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blackhole-exe
+          path: dist/blackhole.exe
+
+      - name: 'wallpaper' 릴리스에 올리기
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = "Windows 움직이는 배경화면 (C++ / Direct3D 11). blackhole.exe 하나만 받으면 됨. 커밋: $env:GITHUB_SHA"
+          gh release view wallpaper *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create wallpaper dist/blackhole.exe --title "Windows 배경화면 (blackhole.exe)" --notes $notes --latest=false
+          } else {
+            gh release upload wallpaper dist/blackhole.exe --clobber
+            gh release edit wallpaper --notes $notes
+          }

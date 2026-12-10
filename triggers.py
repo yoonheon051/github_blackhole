@@ -6,7 +6,7 @@
 - 사건(배경화면만): 커밋을 푸시하면 가스 덩어리가 감겨 들어 사라지고, PR 머지·릴리스면 핫스팟 플레어가 돎
 - 열기·회전: 오래 쉬면 원반이 식어서 붉고 어두워지고, 연속으로 작업한 날(스트릭)이 길수록 빨리 돎
 
-둘 다 gh CLI 로 가져옵니다. 바탕화면(blackhole.py)과 프로필 GIF(tools/make_profile.py)가 같은 함수를 씁니다.
+둘 다 gh CLI 로 가져옵니다. 리눅스 배경화면(blackhole_linux.py)과 프로필 GIF(tools/make_profile.py)가 같은 함수를 쓰고, Windows 배경화면(wallpaper_cpp)은 이것을 C++ 로 옮긴 것입니다.
 - login 없이 부르면 로그인한 본인(viewer) 기준: 비공개 저장소·비공개 contribution 까지 셈
 - login 을 주면 그 사용자의 공개 정보 기준 (GitHub Actions 기본 토큰으로도 동작)
 

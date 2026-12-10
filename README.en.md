@@ -100,17 +100,19 @@ Anything behind the hole is hidden by the shadow, and its lensed image sweeps ov
 
 From 24 hours after your last active day, the disk slowly cools until it is a dim red at 7 days; any new event heats it right back up. A streak of consecutive active days makes it spin faster, up to 1.6x at 14 days, and spins up the hole itself (spin 0.75 at 14 days): the shadow shifts right and flattens on the approaching side, and the disk's inner edge moves closer. The shadow's edges match a real Kerr black hole; its shape in between is approximated. Each of today's contributions (up to 24) adds a speck of light that spirals in from the outer disk over about a minute, then reappears outside. Background starlight is lensed with the same light paths as the disk, stretching nearby stars into arcs and forming an Einstein ring.
 
+The Windows wallpaper is a single `blackhole.exe` (C++ / Direct3D 11, GPU-rendered, about 2.5% of one CPU core). No Python or Visual Studio needed: download it from the [`wallpaper` release](../../releases/tag/wallpaper). On a fork, run the `wallpaper exe` workflow once from the Actions tab to get your own release.
+
 ```powershell
-python -m pip install --target _lib numpy   # Python 3.13
 gh auth login                                # private repos/contributions count too
-run_blackhole.bat
+.\blackhole.exe                              # quit with Ctrl+Alt+Q
+.\wallpaper_cpp\tools\set_startup.ps1        # start at login (put the exe in wallpaper_cpp\bin first)
 ```
 
-Test options: `pythonw blackhole.py --lang Python:3,Kotlin:2 --contrib 40`, `--demo` (fake commits, merges and releases every few seconds), `--streak 10`, `--today 8`, `--idle 168` (fully cooled), `--overlay` (floats above all windows, click-through), `--bench`.
+Test options: `.\blackhole.exe --window --lang Python:3,Kotlin:2 --contrib 40`, `--demo` (fake commits, merges and releases every few seconds), `--streak 10`, `--today 8`, `--idle 168` (fully cooled). More in [wallpaper_cpp/README.md](wallpaper_cpp/README.md).
 
 ## Linux live wallpaper (Ubuntu 24.04 GNOME)
 
-GNOME on Wayland doesn't let apps sit behind the desktop icons, so `blackhole.py` doesn't run there. `blackhole_linux.py` uses the same renderer instead:
+GNOME on Wayland doesn't let apps sit behind the desktop icons, so the Windows approach doesn't work there. `blackhole_linux.py` uses the same renderer instead:
 
 - `python3 blackhole_linux.py` draws one still at your monitor resolution and sets it as the GNOME background.
 - `python3 blackhole_linux.py --video` renders a seamless 12-second loop (WebM/VP9, encoded with GStreamer, no ffmpeg) and sets it as the video of the [Hanabi](https://github.com/jeffshee/gnome-ext-hanabi) live wallpaper extension. Use Hanabi's `gnome-46` branch on Ubuntu 24.04.
@@ -140,10 +142,11 @@ python tools/make_profile.py --login <you> --out dist/blackhole.gif   # real dat
 | --- | --- |
 | `render.py` | Black hole and space background renderer (numpy only) |
 | `triggers.py` | GitHub languages → colors, 7-day contributions → size |
-| `blackhole.py` | Windows wallpaper / overlay modes |
+| `wallpaper_cpp/` | Windows live wallpaper (C++ / Direct3D 11) |
 | `blackhole_linux.py` | Linux (GNOME) wallpaper: still background or a looping video for Hanabi |
 | `tools/make_profile.py` | Profile GIF + phone images |
 | `.github/workflows/profile.yml` | Regenerates everything every 6 hours into the `output` branch |
+| `.github/workflows/wallpaper_exe.yml` | Builds `blackhole.exe` into the `wallpaper` release |
 
 ## Limitations
 

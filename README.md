@@ -67,7 +67,7 @@
 | 색 트리거 | 깃허브에서 최근 푸시한 저장소들의 주 언어 (여러 언어면 비중대로 섞음) |
 | 크기 트리거 | 최근 7일 동안의 깃허브 contribution 수 |
 | 사건 트리거 (배경화면) | 새 커밋 → 빛이 감겨 듦, PR 머지·릴리스 → 핫스팟 플레어, 쉰 시간 → 식음, 연속 작업일 → 회전 속도·블랙홀 자전, 오늘 contribution → 감겨 드는 오늘의 빛 |
-| 실행 환경 | 배경화면: Windows 11, Python 3.13, numpy / 리눅스: 우분투 24.04 GNOME (정지 배경, Hanabi로 움직이는 배경) / 프로필 GIF: GitHub Actions |
+| 실행 환경 | 배경화면: Windows 11, `blackhole.exe` 하나 (C++ / Direct3D 11, Python 필요 없음) / 리눅스: 우분투 24.04 GNOME (정지 배경, Hanabi로 움직이는 배경) / 프로필 GIF: GitHub Actions |
 | 종료 (Windows) | `Ctrl + Alt + Q` (끄면 원래 배경화면으로 돌아감) |
 
 ## 2. 동작 방식
@@ -264,56 +264,61 @@ KWGT는 웹 이미지·데이터를 자체 주기로 다시 받아 온다. 바�
 
 | 파일 | 역할 |
 | --- | --- |
-| `blackhole.py` | 배경화면 모드, 오버레이 모드 (Windows) |
+| `wallpaper_cpp/` | Windows 움직이는 배경화면 (C++ / Direct3D 11). 자세한 내용은 [wallpaper_cpp/README.md](wallpaper_cpp/README.md) |
 | `blackhole_linux.py` | 리눅스(GNOME) 배경화면. 정지 배경 또는 Hanabi용 반복 영상 |
-| `render.py` | 블랙홀·우주 배경 그리기 (numpy만 씀, 배경화면과 프로필 GIF가 같이 씀) |
+| `render.py` | 블랙홀·우주 배경 그리기 (numpy만 씀. 프로필 GIF·폰 이미지·리눅스 배경이 쓰고, C++ 판의 기준이 됨) |
 | `triggers.py` | 깃허브 언어 → 색, 최근 7일 contribution → 크기, 새 커밋·PR 머지·릴리스 감지, 스트릭·쉰 시간 |
-| `effects.py` | 사건 효과 (감겨 드는 가스, 핫스팟 플레어) |
-| `run_blackhole.bat` | 실행 파일 (콘솔 창 없이 실행) |
+| `effects.py` | 사건 효과 (감겨 드는 가스, 핫스팟 플레어). README 이미지와 C++ 판 비교 시험의 기준 |
 | `tools/make_profile.py` | 프로필용 움직이는 GIF, 폰 배경화면·위젯 이미지 생성 |
 | `tools/make_previews.py` | README 미리보기 이미지 생성 |
 | `tools/make_event_previews.py` | README 사건 효과 이미지(`docs/gallery/events.png`) 생성 |
 | `.github/workflows/profile.yml` | 6시간마다 프로필 GIF와 폰 이미지를 다시 만들어 `output` 브랜치에 올림 |
+| `.github/workflows/wallpaper_exe.yml` | `wallpaper_cpp/`가 바뀌면 `blackhole.exe`를 빌드해 [`wallpaper` 릴리스](../../releases/tag/wallpaper)에 올림 |
 | `docs/` | README 이미지 |
-| `_lib/` | numpy 설치 위치 (git 제외) |
 | `status.txt` | 현재 언어별 비중·contribution·크기·스트릭·쉰 시간·마지막 사건을 기록 (git 제외) |
 
 ## 7. 설치와 실행
 
-1. Python 3.13을 설치한다.
-2. 이 폴더 안 `_lib`에 numpy를 설치한다.
-   ```powershell
-   python -m pip install --target _lib numpy
-   ```
-3. 깃허브 CLI에 로그인한다. 비공개 저장소와 비공개 contribution도 계산에 들어간다.
+Windows 배경화면은 C++ / Direct3D 11로 만든 `blackhole.exe` 하나로 돈다. Python도, Visual Studio도 필요 없다.
+
+1. [`wallpaper` 릴리스](../../releases/tag/wallpaper)에서 `blackhole.exe`를 받는다. (Fork했다면 내 저장소의 Actions 탭에서 `wallpaper exe` → **Run workflow**를 한 번 누르면 내 릴리스에도 생긴다)
+2. 깃허브 CLI에 로그인한다. 비공개 저장소와 비공개 contribution도 계산에 들어간다. 로그인하지 않으면 지난번 값으로 고정해서 돈다.
    ```powershell
    gh auth login
    ```
-4. `run_blackhole.bat`을 더블클릭한다.
-5. 부팅할 때 자동으로 켜려면 `run_blackhole.bat` 바로가기를 시작프로그램 폴더(`shell:startup`)에 넣는다. 부팅 직후 바탕화면이 늦게 뜨는 경우를 대비해 최대 60초까지 기다렸다가 붙는다.
+3. `blackhole.exe`를 실행한다. 끄려면 `Ctrl + Alt + Q`.
+4. 부팅할 때 자동으로 켜려면 받은 exe를 `wallpaper_cpp\bin\`에 두고 아래를 실행한다. (`-Off`로 끔)
+   ```powershell
+   .\wallpaper_cpp\tools\set_startup.ps1
+   ```
+
+직접 빌드하려면 Visual Studio 2022의 "C++를 사용한 데스크톱 개발"을 설치하고 [wallpaper_cpp/README.md](wallpaper_cpp/README.md#빌드)를 따른다.
 
 ### 테스트용 옵션
 
 트리거 값을 직접 지정해서 색과 크기를 미리 볼 수 있다.
 
 ```powershell
-pythonw blackhole.py --lang Python:3,Kotlin:2 --contrib 40
+.\blackhole.exe --window --lang Python:3,Kotlin:2 --contrib 40
 ```
 
 | 옵션 | 설명 |
 | --- | --- |
+| `--window` | 바탕화면 대신 보통 창에 그린다 |
 | `--lang <언어>` | 깃허브 대신 지정한 언어 색을 쓴다. `Python:3,Kotlin:2`처럼 여러 개를 비중과 함께 줄 수 있다 |
 | `--contrib <수>` | 깃허브 대신 지정한 7일 contribution 수로 크기를 정한다 |
 | `--demo` | 깃허브 대신 몇 초마다 가짜 커밋·머지·릴리스를 일으켜 효과를 보여 준다 |
 | `--streak <일>` | 연속 작업일을 직접 지정해서 회전 속도와 자전을 본다 (`--streak 14`면 가장 빠름) |
 | `--today <개>` | 오늘 contribution 수를 직접 지정해서 오늘의 빛을 본다 |
 | `--idle <시간>` | 마지막 활동 뒤 지난 시간을 직접 지정해서 식은 모습을 본다 (`--idle 168`이면 다 식음) |
-| `--overlay` | 배경화면 대신 모든 창 위에 띄운다 |
-| `--bench` | 한 프레임 계산 시간만 재고 끝낸다 |
+| `--fps <수>` | 초당 프레임 (기본 30) |
+| `--seconds <초>` | 그 시간 뒤 스스로 끝낸다 (부하 측정용) |
+
+나머지 옵션(`--offline`, `--force-warp`, `--snapshot` 등)은 [wallpaper_cpp/README.md](wallpaper_cpp/README.md#실행)에 있다.
 
 ### 7.1 리눅스 (우분투 24.04 GNOME)
 
-GNOME(Wayland)에서는 프로그램이 바탕화면 아이콘 뒤에 창을 붙일 수 없어서 `blackhole.py`는 돌아가지 않는다. 대신 `blackhole_linux.py`가 같은 그리기 코드(`render.py`, `triggers.py`)로 두 가지 방식을 제공한다.
+GNOME(Wayland)에서는 프로그램이 바탕화면 아이콘 뒤에 창을 붙일 수 없어서 Windows 판 방식은 쓸 수 없다. 대신 `blackhole_linux.py`가 같은 그리기 코드(`render.py`, `triggers.py`)로 두 가지 방식을 제공한다.
 
 | 방식 | 명령 | 동작 |
 | --- | --- | --- |
@@ -398,12 +403,11 @@ systemctl --user daemon-reload && systemctl --user enable --now github-blackhole
 
 ## 8. 설정값
 
-`blackhole.py` 위쪽: `SIZE_RATIO`, `FPS` / `render.py` 위쪽: 나머지 모양 설정
+`render.py` 위쪽: 모양 설정. Windows 배경화면(C++ 판)은 같은 값을 `wallpaper_cpp/src/physics/constants.h`에 두고 있어서, 바꾸면 두 곳을 같이 고친다. 화면 대비 크기(`kSizeRatio`)는 `wallpaper_cpp/src/main.cpp`, 초당 프레임은 `--fps`로 정한다
 
 | 이름 | 기본값 | 설명 |
 | --- | --- | --- |
-| `SIZE_RATIO` | 0.8 | 화면 높이 대비 블랙홀 최대 크기 |
-| `FPS` | 30 | 초당 프레임 수. 낮추면 CPU를 덜 쓴다 |
+| `kSizeRatio` (C++) | 0.8 | 화면 높이 대비 블랙홀 최대 크기 |
 | `SPIN_SPEED` | 0.9 | 원반 회전 속도 |
 | `DISK_INCL_DEG` | 7 | 원반 면을 올려다보는 각도. 클수록 앞쪽 원반 띠가 두껍고 위로 솟은 부분이 낮아진다 |
 | `ROLL_DEG` | 0 | 원반 선이 기울어진 각도. 0이면 수평 |
@@ -437,10 +441,10 @@ systemctl --user daemon-reload && systemctl --user enable --now github-blackhole
 
 - 빛이 휘어 가는 길(슈바르츠실트 블랙홀의 빛 궤도)은 처음 한 번만 계산해서 표로 둔다. 매 프레임에는 원반 무늬 표를 원반 회전대로 돌려 읽기만 한다.
 - 움직이는 픽셀(원반)만 매 프레임 계산하고, 번지는 빛·그림자처럼 고정된 부분은 색이나 크기가 바뀔 때만 다시 계산한다.
-- 바탕화면이 보이는 동안 CPU는 모니터 1대 기준 한 코어의 약 60%를 쓴다. 대부분 매 프레임 큰 영역을 화면에 복사하는 비용이다. 모니터가 늘면 그만큼 늘어난다 (2대면 한 코어 전체 정도).
-- 사건 효과는 효과가 닿는 칸 안에서만 반 해상도로 계산한다. 효과가 도는 몇 초 동안만 CPU를 30% 정도 더 쓰고, 평소에는 계산하지 않는다.
-- 크기가 바뀔 때는 새 크기의 그림을 백그라운드 스레드에서 준비한 뒤 바꿔 끼운다.
-- **켜는 시간**: 빛 길 표·원반 무늬·블랙홀 그림 계산 결과를 `%LOCALAPPDATA%\github_blackhole`에 저장해 두고 다음에 켤 때 불러온다. 마지막으로 확인한 깃허브 값(언어·크기·스트릭 등)도 같은 곳에 저장해서, 켜자마자 그 크기·색·자전으로 시작한다. 그래서 두 번째부터는 약 2초 만에 뜬다. `render.py`를 고치면 저장본은 저절로 새로 계산된다. 폴더를 지워도 괜찮다.
+- Windows 배경화면은 GPU(내장 GPU 우선)로 그린다. 1920×1080 모니터 2대에서 CPU는 한 코어의 약 2.5%, GPU 약 6%, 메모리 약 76MB를 쓴다. (예전 Python 판은 모니터 1대에 한 코어의 약 60%를 썼다. 자세한 측정은 [wallpaper_cpp/README.md](wallpaper_cpp/README.md))
+- 사건 효과는 CPU가 빛 점 목록만 만들고 GPU가 칠한다. 효과가 더하는 부하는 한 코어의 1% 미만이다.
+- 크기가 바뀔 때는 새 크기의 그림을 낮은 우선순위 스레드에서 구운 뒤 바꿔 끼운다.
+- **켜는 시간**: 빛 길 표·블랙홀 그림은 켤 때 한 번 구워서(864px 기준 약 1.3초) GPU로 올린다. 마지막으로 확인한 깃허브 값(언어·크기·스트릭 등)은 `%LOCALAPPDATA%\github_blackhole\state.json`에 저장해서, 켜자마자 그 크기·색·자전으로 시작한다. 리눅스 판과 프로필 GIF는 `render.py`의 계산 결과를 같은 폴더에 저장해 두고 다시 쓴다. 폴더를 지워도 괜찮다.
 
 ## 10. 한계
 
@@ -451,7 +455,7 @@ systemctl --user daemon-reload && systemctl --user enable --now github-blackhole
 - 사건 효과·식음·회전 속도는 PC 배경화면에만 있다. 프로필 GIF와 폰 이미지에는 없다.
 - 열기와 스트릭은 잔디(하루 단위) 기준이라, 사건이 없을 때는 하루 단위로만 바뀐다.
 - Ctrl + Alt + Q 말고는 스스로 꺼지지 않는다. 탐색기 재시작·Windows 업데이트로 바탕화면 창이 다시 만들어지거나, 모니터를 꽂고 빼거나 해상도를 바꾸거나, 그리다가 오류가 나도 몇 초 뒤 다시 붙는다. 다만 10분 안에 오류로 5번 멈추면 계속 죽으면서 CPU를 쓰지 않게 포기한다.
-- 언제 왜 다시 붙었는지는 `%LOCALAPPDATA%\github_blackhole\blackhole.log`에 남는다. 오류면 어디서 났는지도 같이 남는다. 블랙홀이 안 보이면 이 파일부터 열어 보면 된다.
+- 언제 왜 다시 붙었는지는 `%LOCALAPPDATA%\github_blackhole\blackhole_cpp.log`에 남는다. 오류면 어디서 났는지도 같이 남는다. 블랙홀이 안 보이면 이 파일부터 열어 보면 된다.
 - contribution은 깃허브가 집계하는 기준을 따른다. 기본 브랜치가 아닌 브랜치나 포크에 한 커밋 등은 잔디처럼 세지지 않는다.
 - 프로필 GIF는 256색이라 은은한 빛 부분에 계단이 살짝 보일 수 있다. 깃허브 이미지 캐시 때문에 갱신이 몇 분 늦게 보일 수 있다.
-- Python 3.13용 numpy를 쓴다. 다른 버전의 Python을 쓰려면 `_lib`를 그 버전으로 다시 설치해야 한다.
+- 예전 Python 판에 있던 오버레이 모드(모든 창 위에 띄우기)는 C++ 판에 없다. 확인용으로는 `--window`를 쓴다.

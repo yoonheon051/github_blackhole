@@ -606,7 +606,7 @@ int Run() {
     }
 
     if (!RegisterHotKey(nullptr, kHotkeyId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'Q')) {
-        Log(L"Ctrl+Alt+Q 등록 실패 (Python 판이 켜져 있나요?). 끄려면 작업 관리자에서 끄세요");
+        Log(L"Ctrl+Alt+Q 등록 실패 (다른 blackhole.exe 가 켜져 있나요?). 끄려면 작업 관리자에서 끄세요");
     }
     HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
     if (!timer) timer = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);   // 예전 Windows

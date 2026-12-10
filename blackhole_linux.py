@@ -1,7 +1,7 @@
 """블랙홀 배경화면 - 리눅스(GNOME) 판
 
 GNOME(우분투 24.04, Wayland/X11)에서는 바탕화면 아이콘 뒤에 창을 붙일 수 없어서
-Windows 판(blackhole.py)은 돌아가지 않는다. 대신 깃허브 값(언어 색·7일 contribution 크기·
+Windows 판(wallpaper_cpp) 방식은 쓸 수 없다. 대신 깃허브 값(언어 색·7일 contribution 크기·
 스트릭 자전·쉰 시간 식음)으로 화면 크기에 맞는 블랙홀을 그린다.
   - 기본: 한 장을 그려 GNOME 배경화면으로 지정 (그릴 때마다 원반이 조금씩 돌아간 모습)
   - --video: 이음매 없이 반복되는 영상을 만들어 Hanabi 확장(움직이는 배경화면)에 지정

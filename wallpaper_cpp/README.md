@@ -1,6 +1,7 @@
 # 블랙홀 배경화면 — C++ / Direct3D 11 판
 
-`blackhole.py`(Python + numpy)의 Windows 움직이는 배경화면을 GPU 로 그리도록 옮긴 판. **Python 없이 exe 하나**로 돈다.
+예전 `blackhole.py`(Python + numpy, 지금은 지움)의 Windows 움직이는 배경화면을 GPU 로 그리도록 옮긴 판. **Python 없이 exe 하나**로 돈다.
+이제 Windows 배경화면은 이 판 하나뿐이다. 빌드한 exe 는 [`wallpaper` 릴리스](../../../releases/tag/wallpaper)에 올라간다 (`.github/workflows/wallpaper_exe.yml`).
 목표는 **PC 를 무겁게 하지 않는 것**: CPU 는 거의 쓰지 않고, 내장 GPU 로 블랙홀 영역만 그린다.
 
 > **7단계까지 끝**: 블랙홀 모양은 Python 판(`render.py`)과 같고 (검은 배경 비교 PSNR 57dB, 평균 차이 0.1/255),
@@ -34,20 +35,16 @@ cmake --build --preset release
 ### 로그인할 때 자동으로 켜기
 
 ```powershell
-.\wallpaper_cpp\tools\set_startup.ps1           # C++ 판으로 (exe 를 %LOCALAPPDATA%\Programs\github_blackhole 에 복사하고 시작 프로그램 등록)
-.\wallpaper_cpp\tools\set_startup.ps1 -Python   # Python 판으로 되돌림
+.\wallpaper_cpp\tools\set_startup.ps1           # exe 를 %LOCALAPPDATA%\Programs\github_blackhole 에 복사하고 시작 프로그램 등록
 .\wallpaper_cpp\tools\set_startup.ps1 -Off      # 자동 실행 끔
 ```
 
-시작 폴더의 `블랙홀 배경화면.lnk` 하나만 바꾸므로 두 판이 같이 켜지지 않는다.
-exe 는 `wallpaper_cpp\bin\blackhole.exe`(빌드 결과를 복사해 둔 것, git 에는 안 올림) → 없으면 빌드 폴더의 것을 복사한다. 새로 빌드한 뒤 바꾸려면 배경화면을 끄고 다시 돌린다.
-
-Python 판(`run_blackhole.bat`)과 **동시에 켜지 말 것**. 둘 다 같은 바탕화면 창에 붙고, 끄는 단축키(Ctrl+Alt+Q)도 겹친다.
+exe 는 `wallpaper_cpp\bin\blackhole.exe`(릴리스에서 받았거나 빌드 결과를 복사해 둔 것, git 에는 안 올림) → 없으면 빌드 폴더의 것을 복사한다. 새로 빌드한 뒤 바꾸려면 배경화면을 끄고 다시 돌린다.
 
 | 옵션 | 설명 |
 |---|---|
 | `--window` | 바탕화면 대신 보통 창에 그림 |
-| `--lang Python:3,Kotlin:1` | 색 (없으면 `%LOCALAPPDATA%\github_blackhole\state.json`, Python 판이 저장) |
+| `--lang Python:3,Kotlin:1` | 색 (없으면 `%LOCALAPPDATA%\github_blackhole\state.json`, 마지막 깃허브 확인 값) |
 | `--contrib 40` | 최근 7일 contribution 수 → 크기 |
 | `--streak 10` | 연속 작업 일수 → 회전 속도·블랙홀 자전 |
 | `--idle 120` | 마지막 활동 뒤 지난 시간 → 원반이 식는 정도 |
@@ -196,7 +193,7 @@ src/
 ├─ net/github_client.*         깃허브 API (WinHTTP, gh 로그인 토큰)
 ├─ github/triggers.*           깃허브 확인·사건 감시 워커 (triggers.py)
 ├─ platform/
-│  ├─ desktop_host.*           WorkerW 찾기, 모니터, 가림 감지, 배경 복원 (blackhole.py 에서 옮김)
+│  ├─ desktop_host.*           WorkerW 찾기, 모니터, 가림 감지, 배경 복원 (예전 blackhole.py 에서 옮김)
 │  ├─ wallpaper_window.*       그릴 창 (바탕화면 자식 / 보통 창)
 │  └─ power.*                  배터리·절전 모드
 ├─ physics/                    render.py 의 무거운 계산 (GPU·Windows 와 무관)
