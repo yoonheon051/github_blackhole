@@ -7,3 +7,4 @@ __pycache__/
 dist/
 # C++ 배경화면 빌드 결과
 wallpaper_cpp/build/
+wallpaper_cpp/bin/
