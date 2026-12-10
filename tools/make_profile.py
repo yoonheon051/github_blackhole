@@ -8,12 +8,18 @@
   python tools/make_profile.py --login yoonheon051 --out dist/blackhole.gif
   python tools/make_profile.py --lang Kotlin --contrib 40 --out test.gif    # 깃허브 조회 없이 테스트
 필요: numpy, Pillow, (조회할 때) gh CLI
+GIF 프레임은 C++ 판(blackhole_profile_frames, GLES)이 있으면 그것으로 그림 (안드로이드·리눅스 판과 같은 셰이더, CPU 로도 약 4배 빠름).
+  찾는 곳: 환경 변수 BLACKHOLE_PROFILE_FRAMES → build_linux/ → PATH. 없거나 실패하면 Python 판으로 그림
+  (--renderer python 으로 Python 판만, --renderer cpp 로 C++ 판만 쓰게 할 수 있음)
 """
 import argparse
 import datetime as dt
 import json
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -36,6 +42,8 @@ def main():
     ap.add_argument("--seconds", type=float, default=5.0, help="한 바퀴(반복) 길이")
     ap.add_argument("--phone-size", default="1080x2400", help="폰 배경화면 크기 (가로x세로)")
     ap.add_argument("--no-phone", action="store_true", help="폰 배경화면·위젯 이미지는 만들지 않음")
+    ap.add_argument("--renderer", choices=["auto", "cpp", "python"], default="auto",
+                    help="GIF 프레임을 그릴 판. auto: C++ 판이 있으면 쓰고, 없거나 실패하면 Python 판")
     a = ap.parse_args()
 
     # 깃허브 조회는 그림을 그리기 전에 전부 함. 하나라도 실패하면 아무 파일도 쓰지 않고 실패로 끝냄
@@ -56,21 +64,16 @@ def main():
     print(f"언어: {tg.describe_langs(langs)}  최근 {tg.CONTRIB_DAYS}일 contribution: {contrib}  크기: {scale:.2f}")
 
     W, H = a.width, a.height
-    size = int(H * 1.9) // 2 * 2          # 원반 선이 화면 양옆까지 길게 뻗도록 세로보다 크게 그림
-    w, h = max(W, size), max(H, size)
-    bgd = render.make_space_background(w, h, w // 2, h // 2, size / 2 * render.HORIZON)
-    rd = render.BlackHoleRenderer(size, scale * 0.72)   # 최대 크기여도 블랙홀 고리가 위아래로 안 잘리게
-
     n = max(2, int(round(a.fps * a.seconds)))
-    T = a.seconds
-    frames = []
-    for i in range(n):
-        t = i / n * T
-        # 이음매 없는 반복: 지금 모습과 한 바퀴 전 모습을 섞어서 마지막 프레임이 첫 프레임으로 이어지게
-        f0 = render.render_still(W, H, size, 0, tint, t=t + T, renderer=rd, background=bgd).astype(np.float32)
-        f1 = render.render_still(W, H, size, 0, tint, t=t, renderer=rd, background=bgd).astype(np.float32)
-        k = t / T
-        frames.append(((1 - k) * f0 + k * f1).astype(np.uint8))
+    frames = None
+    if a.renderer != "python":
+        frames = cpp_frames(W, H, a.fps, a.seconds, n, langs, contrib)
+        if frames is None and a.renderer == "cpp":
+            return 1
+        if frames is None:
+            print("Python 판으로 그림", file=sys.stderr)
+    if frames is None:
+        frames = python_frames(W, H, a.seconds, n, tint, scale)
 
     # 모든 프레임이 같은 팔레트를 쓰게 해서 깜빡임 방지
     sample = np.concatenate([f[::2, ::2] for f in frames[:: max(1, n // 6)]], axis=0)
@@ -98,6 +101,62 @@ def main():
                       today=cal[-1][1] if cal else 0, date=cal[-1][0].isoformat() if cal else "")
     with open(os.path.join(out_dir, "status.json"), "w", encoding="utf-8") as f:
         json.dump(status, f, ensure_ascii=False)
+
+
+def find_cpp():
+    """C++ 프레임 프로그램 경로 (없으면 None)"""
+    for p in (os.environ.get("BLACKHOLE_PROFILE_FRAMES"),
+              os.path.join(ROOT, "build_linux", "blackhole_profile_frames"),
+              shutil.which("blackhole_profile_frames")):
+        if p and os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def cpp_frames(W, H, fps, seconds, n, langs, contrib):
+    """C++ 판(GLES)으로 그린 프레임 목록. 프로그램이 없거나 실패하면 None"""
+    exe = find_cpp()
+    if exe is None:
+        print("C++ 판(blackhole_profile_frames)을 찾지 못함", file=sys.stderr)
+        return None
+    lang = ",".join(f"{k}:{v:.6g}" for k, v in langs.items())
+    env = dict(os.environ)
+    env.setdefault("EGL_PLATFORM", "surfaceless")   # 화면 없는 곳(Actions)에서도 Mesa 로 돌게
+    with tempfile.TemporaryDirectory() as tmp:
+        raw = os.path.join(tmp, "frames.rgb")
+        cmd = [exe, "--out", raw, "--width", str(W), "--height", str(H), "--fps", str(fps),
+               "--seconds", repr(seconds), "--frames", str(n), "--lang", lang, "--contrib", str(contrib)]
+        try:
+            r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=300, check=False)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print(f"C++ 판 실행 실패: {e}", file=sys.stderr)
+            return None
+        if r.returncode != 0:
+            print(f"C++ 판 실패 (코드 {r.returncode}): {r.stderr.strip()}", file=sys.stderr)
+            return None
+        data = np.fromfile(raw, np.uint8)
+    if data.size != n * H * W * 3:
+        print(f"C++ 판 프레임 크기가 맞지 않음 ({data.size} 바이트)", file=sys.stderr)
+        return None
+    print(r.stdout.strip())
+    return list(data.reshape(n, H, W, 3))
+
+
+def python_frames(W, H, T, n, tint, scale):
+    """Python 판(numpy)으로 그린 프레임 목록"""
+    size = int(H * 1.9) // 2 * 2          # 원반 선이 화면 양옆까지 길게 뻗도록 세로보다 크게 그림
+    w, h = max(W, size), max(H, size)
+    bgd = render.make_space_background(w, h, w // 2, h // 2, size / 2 * render.HORIZON)
+    rd = render.BlackHoleRenderer(size, scale * 0.72)   # 최대 크기여도 블랙홀 고리가 위아래로 안 잘리게
+    frames = []
+    for i in range(n):
+        t = i / n * T
+        # 이음매 없는 반복: 지금 모습과 한 바퀴 전 모습을 섞어서 마지막 프레임이 첫 프레임으로 이어지게
+        f0 = render.render_still(W, H, size, 0, tint, t=t + T, renderer=rd, background=bgd).astype(np.float32)
+        f1 = render.render_still(W, H, size, 0, tint, t=t, renderer=rd, background=bgd).astype(np.float32)
+        k = t / T
+        frames.append(((1 - k) * f0 + k * f1).astype(np.uint8))
+    return frames
 
 
 def caption(img, lines):

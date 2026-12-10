@@ -54,6 +54,14 @@ add_executable(blackhole_gles_snapshot
 target_link_libraries(blackhole_gles_snapshot PRIVATE bh_core PkgConfig::EGL ZLIB::ZLIB)
 target_compile_options(blackhole_gles_snapshot PRIVATE -Wall -Wextra)
 
+# 깃허브 프로필 GIF 프레임 (tools/make_profile.py 가 있으면 씀. Actions 에서 Python 판 대신)
+add_executable(blackhole_profile_frames
+    src/profile_main.cpp
+    src/egl_offscreen.cpp
+)
+target_link_libraries(blackhole_profile_frames PRIVATE bh_core PkgConfig::EGL)
+target_compile_options(blackhole_profile_frames PRIVATE -Wall -Wextra)
+
 add_executable(blackhole_linux
     src/linux_main.cpp
     src/github_values.cpp
