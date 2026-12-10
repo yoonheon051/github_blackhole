@@ -186,7 +186,8 @@ python wallpaper_cpp\tests\compare_python.py --out $env:TEMP\bh_cmp --lang "Type
 ## OpenGL ES 3.0 판 (Android·리눅스가 같이 씀)
 
 `src/gles/` 는 D3D11 렌더러와 HLSL 셰이더를 GLES 3.0 / GLSL ES 3.00 으로 옮긴 것. 물리(`src/physics`)·장면(`src/scene`)은 그대로 씀.
-[Android 라이브 배경화면](../android/)이 이걸 NDK 로 빌드하고, `linux/` 는 같은 렌더러를 EGL(화면 없이)로 돌림.
+[Android 라이브 배경화면](../android/)이 이걸 NDK 로 빌드하고, `linux/` 는 같은 렌더러를 EGL(화면 없이)로 돌림
+(`blackhole_linux`: GNOME 정지 배경·Hanabi 영상, `blackhole_gles_snapshot`: Python 판과 비교용).
 
 - `gles_renderer.*`: 배경 → 블랙홀 → 효과 빛 점을 매 프레임 그림판 전체에 그림. GL 은 왼쪽 아래가 원점이라 셰이더가 `uCanvasH` 로 뒤집어서 D3D 판과 같은 좌표로 계산
 - `live_scene.*`: `main.cpp` 렌더 루프의 플랫폼과 무관한 부분 (상태 → HoleController → 다시 굽기(워커 스레드) → 효과 → 그리기)
@@ -246,7 +247,7 @@ src/
    ├─ hole_controller.*        목표로 부드럽게 바꾸기, 다시 구울 값 정하기 (blackhole.py HoleController)
    ├─ effects.*                사건 효과 → 빛 점 목록 (effects.py HoleEffects)
    └─ quality.*                품질 단계
-linux/                         리눅스 빌드 (GLES 스냅숏 도구)
+linux/                         리눅스 빌드 (blackhole_linux: GNOME 배경화면, GLES 스냅숏 도구)
 tests/compare_python.py        Python 판과 픽셀 비교
 tests/compare_effects.py       사건 효과를 Python 판과 픽셀 비교 (같은 난수로)
 tests/compare_triggers.py      깃허브 값을 Python 판과 비교

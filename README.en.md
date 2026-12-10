@@ -129,6 +129,7 @@ GNOME on Wayland doesn't let apps sit behind the desktop icons, so the Windows a
 - `python3 blackhole_linux.py --video` renders a seamless 12-second loop (WebM/VP9, encoded with GStreamer, no ffmpeg) and sets it as the video of the [Hanabi](https://github.com/jeffshee/gnome-ext-hanabi) live wallpaper extension. Use Hanabi's `gnome-46` branch on Ubuntu 24.04.
 - Add `--loop` to re-check GitHub every 15 minutes. With `--video` the loop is only re-rendered when language, size, streak or cooling changes (about 50 s at 1080p).
 - With a logged-in `gh` it reads your data directly (private contributions, streak, idle time). Without `gh` it reads `status.json` from the `output` branch (languages and 7-day contributions only).
+- A C++ build with the same options, files and wallpaper backup is in `wallpaper_cpp/linux` (`blackhole_linux`). It renders with the same OpenGL ES renderer as the Android app, headless through EGL (GPU if present, otherwise Mesa on the CPU), needs no Python, and makes the 1080p loop in about 22 s on 4 CPU cores (about 50 s for the Python script). Build: `cmake -S wallpaper_cpp/linux -B build_linux && cmake --build build_linux`, then `./build_linux/blackhole_linux --video`.
 - `--restore` puts your original background back.
 
 ```bash

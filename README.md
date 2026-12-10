@@ -412,6 +412,20 @@ systemctl --user daemon-reload && systemctl --user enable --now github-blackhole
 - 영상 재생은 Hanabi가 한다. 하드웨어 디코딩(VA-API)이 없으면 CPU를 조금 쓰고, 창을 최대화하거나 전체화면이면 Hanabi가 재생을 멈춘다.
 - 만든 그림과 영상은 `~/.local/share/github_blackhole/`에 저장되고, 예전 것은 지워진다.
 
+**C++ 판 (Python 없이)**: `wallpaper_cpp/linux`의 `blackhole_linux`는 위 Python 판과 옵션·저장 위치·원래 배경화면 백업이 같다. 둘을 섞어 써도 되고, systemd 서비스의 `ExecStart`만 바꾸면 된다. 그리기는 Android 판과 같은 OpenGL ES 렌더러를 화면 없이(EGL) 돌린다. GPU가 있으면 GPU를 쓰고, 없으면 Mesa가 CPU로 그린다.
+
+```bash
+sudo apt install cmake ninja-build g++ libegl-dev libgles-dev libegl-mesa0 libcurl4-openssl-dev zlib1g-dev \
+                 gstreamer1.0-tools gstreamer1.0-plugins-good
+cmake -S wallpaper_cpp/linux -B build_linux -G Ninja && cmake --build build_linux
+./build_linux/blackhole_linux --video              # python3 blackhole_linux.py --video 와 같음
+# 서비스: ExecStart=%h/github_blackhole/build_linux/blackhole_linux --video --loop
+```
+
+- `gh`가 없을 때도 `status.json`의 스트릭·쉰 시간·오늘 contribution까지 쓴다 (Python 판은 언어·크기만).
+- 1080p 12초 영상: GPU 없이 4코어에서 약 22초 (Python 판 약 50초). `--out a.png` / `--out a.webm`은 파일만 만들고 배경화면은 바꾸지 않는다.
+- `--today`, `--fps`, `--seconds`, `--bitrate` 옵션이 더 있다.
+
 ## 8. 설정값
 
 `render.py` 위쪽: 모양 설정. Windows 배경화면(C++ 판)은 같은 값을 `wallpaper_cpp/src/physics/constants.h`에 두고 있어서, 바꾸면 두 곳을 같이 고친다. 화면 대비 크기(`kSizeRatio`)는 `wallpaper_cpp/src/main.cpp`, 초당 프레임은 `--fps`로 정한다
