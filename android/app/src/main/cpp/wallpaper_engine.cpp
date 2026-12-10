@@ -150,21 +150,24 @@ void WallpaperEngine::Loop() {
             active_ = opts;
             if (scene_) scene_->SetEffectsEnabled(opts.effects);
         }
-        if (!EnsureScene(surfW_, surfH_)) {
-            // 장면을 못 만들면 (GL 오류 등) 바쁘게 돌지 않게 쉬었다가 다시
-            std::this_thread::sleep_for(std::chrono::seconds(2));
+        if (!EnsureScene(surfW_, surfH_) || scene_->failed()) {
+            if (scene_ && scene_->failed()) BH_LOG("장면을 만들지 못함: %s", scene_->error().c_str());
+            // 장면을 못 만들면 (GL 오류 등) 바쁘게 돌지 않게 쉬었다가 다시. 화면이 바뀌면 바로 깸
+            std::unique_lock lk(m_);
+            cv_.wait_for(lk, std::chrono::seconds(2), [&] { return quit_ || windowSeq_ != appliedSeq_; });
             continue;
         }
         if (state) scene_->SetState(*state);
 
-        DrawFrame(std::chrono::duration<double>(Clock::now() - start).count());
-        {
+        const bool drawn = DrawFrame(std::chrono::duration<double>(Clock::now() - start).count());
+        if (drawn) {
             std::lock_guard lk(m_);
             ++frames_;
         }
 
-        // 다음 프레임까지 쉼 (보이지 않게 되거나 화면이 바뀌면 바로 깸)
-        const auto period = std::chrono::microseconds(1'000'000 / std::max(active_.fps, 1));
+        // 다음 프레임까지 쉼 (보이지 않게 되거나 화면이 바뀌면 바로 깸). 첫 그림을 굽는 중이면 50ms 마다 확인만
+        const auto period = drawn ? std::chrono::microseconds(1'000'000 / std::max(active_.fps, 1))
+                                  : std::chrono::microseconds(50'000);
         next += period;
         const auto now = Clock::now();
         if (next < now - period) next = now;   // 많이 밀렸으면 따라잡으려 하지 않음
@@ -243,7 +246,7 @@ bool WallpaperEngine::EnsureScene(int surfW, int surfH) {
     surfH_ = h;
     const int cw = std::max(16, static_cast<int>(std::lround(w * active_.renderScale)));
     const int ch = std::max(16, static_cast<int>(std::lround(h * active_.renderScale)));
-    if (scene_ && scene_->ready() && cw == canvasW_ && ch == canvasH_) return true;
+    if (scene_ && !scene_->failed() && cw == canvasW_ && ch == canvasH_) return true;   // 굽는 중이어도 그대로
 
     ReleaseScene();
     glGenRenderbuffers(1, &color_);
@@ -271,17 +274,17 @@ bool WallpaperEngine::EnsureScene(int surfW, int surfH) {
         initial = latestState_;
         pendingState_.reset();   // 지금 상태로 바로 굽기 때문에 따로 넘길 필요 없음
     }
-    const auto t0 = Clock::now();
+    sceneStart_ = Clock::now();
+    sceneLogged_ = false;
     scene_ = std::make_unique<LiveScene>();
-    if (!scene_->Init(cfg, initial)) {
+    if (!scene_->Init(cfg, initial)) {   // 첫 그림은 워커가 구움. 여기서는 기다리지 않음
         BH_LOG("장면을 만들지 못함: %s", scene_->error().c_str());
         ReleaseScene();
         return false;
     }
     canvasW_ = cw;
     canvasH_ = ch;
-    BH_LOG("장면 %dx%d (화면 %dx%d), 블랙홀 %dpx, 굽기 %.0fms", cw, ch, w, h, LiveScene::Layout(cfg).size,
-           std::chrono::duration<double, std::milli>(Clock::now() - t0).count());
+    BH_LOG("장면 %dx%d (화면 %dx%d), 블랙홀 %dpx", cw, ch, w, h, LiveScene::Layout(cfg).size);
     return true;
 }
 
@@ -318,9 +321,14 @@ void WallpaperEngine::ReleaseAll() {
     dpy_ = EGL_NO_DISPLAY;
 }
 
-void WallpaperEngine::DrawFrame(double now) {
+bool WallpaperEngine::DrawFrame(double now) {
     glBindFramebuffer(GL_FRAMEBUFFER, fbo_);
     scene_->Frame(now);
+    if (!scene_->ready()) return false;   // 첫 그림을 굽는 중 (화면에는 AttachSurface 가 칠한 검정)
+    if (!sceneLogged_) {
+        sceneLogged_ = true;
+        BH_LOG("첫 그림 준비 %.0fms", std::chrono::duration<double, std::milli>(Clock::now() - sceneStart_).count());
+    }
     // 작게 그린 그림판을 화면 크기로 늘려 붙임
     glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo_);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
@@ -335,6 +343,7 @@ void WallpaperEngine::DrawFrame(double now) {
             hasSurface_ = false;
         }
     }
+    return true;
 }
 
 }  // namespace bh

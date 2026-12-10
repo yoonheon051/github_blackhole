@@ -4,6 +4,7 @@
 //   DiskTextures  ← _disk_textures  : 원반 무늬 표 (log r × 각도, 흐림 단계 5개)
 //   BakeGeometry  ← BlackHoleRenderer._build : 픽셀마다 빛이 원반 어디에 닿는지
 // 결과는 매 프레임 셰이더가 읽는 값들 (render.py 의 _SAVED 와 같은 것)
+#include <atomic>
 #include <vector>
 
 namespace bh::phys {
@@ -20,6 +21,8 @@ PhotonTable ComputePhotonTable();
 
 // 원반 무늬 한 장(layer 0/1): [단계 L][반지름 TEX_R][각도 TEX_P]
 std::vector<float> ComputeDiskTexture(int layer);
+// 위 결과를 프로세스에 한 번만 계산해 두고 씀 (2장 약 10MB, 스레드 안전). 장면을 다시 만들 때 다시 계산하지 않게
+const std::vector<float>& DiskTexture(int layer);
 
 struct HoleGeometry {
     int size = 0;          // 정사각형 한 변 (px)
@@ -36,7 +39,8 @@ struct HoleGeometry {
 };
 
 // size: 그림 크기(px), scale: 블랙홀 크기 비율, spin: 블랙홀 자전 빠르기 (0~1)
-HoleGeometry BakeGeometry(int size, double scale, double spin);
+// cancel 이 true 가 되면 곧 멈추고 빈 그림(size 0)을 돌려줌 (화면이 없어졌을 때 기다리지 않게)
+HoleGeometry BakeGeometry(int size, double scale, double spin, const std::atomic<bool>* cancel = nullptr);
 
 // 커 블랙홀 가장 안쪽 안정 궤도
 double KerrIsco(double a);

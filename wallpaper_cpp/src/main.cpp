@@ -474,6 +474,7 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
                 quality.SetPower(p);
             }
         }
+        quality.Tick(now);
         const Tier tier = quality.tier();
         if (tier != lastTier) {
             Log(L"품질 바뀜: %s → %s", TierName(lastTier), TierName(tier));

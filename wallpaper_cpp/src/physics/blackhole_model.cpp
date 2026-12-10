@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <mutex>
+
 #include "physics/constants.h"
 #include "physics/disk_noise_data.h"
 #include "physics/fft.h"
@@ -57,21 +59,28 @@ std::vector<double> GaussianBlurWrap(const std::vector<double>& src, int n, doub
     double ks = 0;
     for (int i = -rad; i <= rad; ++i) ks += k[i + rad] = std::exp(-0.5 * i * i / (sig * sig));
     for (auto& v : k) v /= ks;
-    auto wrap = [n](int i) { return ((i % n) + n) % n; };
-    std::vector<double> tmp(src.size()), out(src.size());
+    // 경계를 넘는 자리를 미리 펼쳐 두고(나머지 연산 없이), 세로 흐림은 줄 단위로 더해서 메모리를 차례로 읽음.
+    // 더하는 순서는 한 칸씩 계산하던 때와 같아서 결과는 비트까지 같음 (864px 에서 흐림 약 13배 빠름)
+    const int span = n + 2 * rad;
+    std::vector<int> idx(span);
+    for (int i = 0; i < span; ++i) idx[i] = (((i - rad) % n) + n) % n;
+    std::vector<double> tmp(src.size()), out(src.size(), 0.0), row(span);
     for (int y = 0; y < n; ++y) {
-        const double* row = &src[static_cast<size_t>(y) * n];
+        const double* s = &src[static_cast<size_t>(y) * n];
+        for (int i = 0; i < span; ++i) row[i] = s[idx[i]];
+        double* t = &tmp[static_cast<size_t>(y) * n];
         for (int x = 0; x < n; ++x) {
-            double s = 0;
-            for (int i = -rad; i <= rad; ++i) s += k[i + rad] * row[wrap(x + i)];
-            tmp[static_cast<size_t>(y) * n + x] = s;
+            double acc = 0;
+            for (int i = 0; i <= 2 * rad; ++i) acc += k[i] * row[x + i];
+            t[x] = acc;
         }
     }
     for (int y = 0; y < n; ++y) {
-        for (int x = 0; x < n; ++x) {
-            double s = 0;
-            for (int i = -rad; i <= rad; ++i) s += k[i + rad] * tmp[static_cast<size_t>(wrap(y + i)) * n + x];
-            out[static_cast<size_t>(y) * n + x] = s;
+        double* o = &out[static_cast<size_t>(y) * n];
+        for (int i = 0; i <= 2 * rad; ++i) {
+            const double* t = &tmp[static_cast<size_t>(idx[y + i]) * n];
+            const double w = k[i];
+            for (int x = 0; x < n; ++x) o[x] += w * t[x];
         }
     }
     return out;
@@ -201,13 +210,21 @@ std::vector<float> ComputeDiskTexture(int layer) {
     return out;
 }
 
+const std::vector<float>& DiskTexture(int layer) {
+    static std::once_flag once[2];
+    static std::vector<float> tex[2];
+    const int k = layer ? 1 : 0;
+    std::call_once(once[k], [k] { tex[k] = ComputeDiskTexture(k); });
+    return tex[k];
+}
+
 double KerrIsco(double a) {
     const double z1 = 1 + std::cbrt(1 - a * a) * (std::cbrt(1 + a) + std::cbrt(1 - a));
     const double z2 = std::sqrt(3 * a * a + z1 * z1);
     return 3 + z2 - std::sqrt((3 - z1) * (3 + z1 + 2 * z2));
 }
 
-HoleGeometry BakeGeometry(int size, double scale, double spin) {
+HoleGeometry BakeGeometry(int size, double scale, double spin, const std::atomic<bool>* cancel) {
     // 화면의 각 픽셀에서 빛을 거꾸로 쏘아 블랙홀 옆을 휘어 가는 길을 따라가고, 그 빛이 강착원반의 어디에 닿는지 계산
     // (render.py BlackHoleRenderer._build 를 그대로 옮김)
     const int n = size;
@@ -220,7 +237,10 @@ HoleGeometry BakeGeometry(int size, double scale, double spin) {
     const double rOut = 1.0 / rs;
     const double inc = DISK_INCL_DEG * kPi / 180, si = std::sin(inc), ci = std::cos(inc);
     const double uIn = 1.0 / rIn, uOut = 1.0 / rOut;
+    // 취소되면 빈 그림(size 0)을 돌려줌. 한 줄·한 단계마다 확인해서 큰 그림도 수십 ms 안에 멈춤
+    const auto stopped = [cancel] { return cancel && cancel->load(std::memory_order_relaxed); };
     const PhotonTable T = ComputePhotonTable();   // 굽기가 끝나면 해제됨
+    if (stopped()) return {};
 
     HoleGeometry g;
     g.size = n;
@@ -230,6 +250,7 @@ HoleGeometry BakeGeometry(int size, double scale, double spin) {
     std::vector<double> bSh(N), alpha(N), frameEdge(N), pxv(N), pyv(N), psi1(N), j0v(N), cbv(N);
     g.th.resize(N);
     for (int yy = 0; yy < n; ++yy) {
+        if (stopped()) return {};
         for (int xx = 0; xx < n; ++xx) {
             const size_t i = static_cast<size_t>(yy) * n + xx;
             const double px = (xx - c) / c / scale, py = (yy - c) / c / scale;
@@ -264,6 +285,7 @@ HoleGeometry BakeGeometry(int size, double scale, double spin) {
     std::vector<double> cov[3], rr[3], phi[3];
     std::vector<double> u(N), gy, gx;
     for (int k = 0; k < 3; ++k) {
+        if (stopped()) return {};
         rr[k].resize(N);
         phi[k].resize(N);
         cov[k].resize(N);
@@ -345,6 +367,7 @@ HoleGeometry BakeGeometry(int size, double scale, double spin) {
 
     // 가는 빛 고리 + 그림자 + 원반 둘레의 은은한 번짐
     const double sig = std::max(2.0, 0.05 * c * scale);
+    if (stopped()) return {};
     const std::vector<double> blur = GaussianBlurWrap(diskAmp, n, sig);
     g.shadow.resize(N);
     g.glow.resize(N);
@@ -367,6 +390,7 @@ HoleGeometry BakeGeometry(int size, double scale, double spin) {
     g.lensX.resize(N);
     g.lensY.resize(N);
     for (int yy = 0; yy < n; ++yy) {
+        if (stopped()) return {};
         for (int xx = 0; xx < n; ++xx) {
             const size_t i = static_cast<size_t>(yy) * n + xx;
             const double dfl = Interp(T.bgrid, defl0, bSh[i]);

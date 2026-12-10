@@ -42,6 +42,9 @@ jobs:
       - name: Python 판과 수치 비교
         run: python wallpaper_cpp/tests/check_parity.py build_linux/bh_parity_dump
 
+      - name: 화질 단계 시험 (느리면 낮추고 다시 올림)
+        run: build_linux/bh_quality_test
+
       - name: Android 엔진 시험 (창 대신 pbuffer, 소프트웨어 GPU)
         env:
           EGL_PLATFORM: surfaceless
@@ -82,6 +85,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle   # Maven Central 이 429(요청 과다)로 막을 때가 있어서 내려받은 것을 재사용
       - name: NDK·CMake (build.gradle.kts 와 같은 판)
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" "cmake;3.22.1" > /dev/null
       - name: APK 빌드

@@ -146,7 +146,7 @@ bool GlesRenderer::CreateDiskTexture() {
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_R16F, cols, rows, 2, 0, GL_RED, GL_FLOAT, nullptr);
     for (int layer = 0; layer < 2; ++layer) {
-        const std::vector<float> t = phys::ComputeDiskTexture(layer);
+        const std::vector<float>& t = phys::DiskTexture(layer);   // 처음 한 번만 계산 (보통 첫 굽기 워커가 미리)
         glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, cols, rows, 1, GL_RED, GL_FLOAT, t.data());
     }
     return glGetError() == GL_NO_ERROR;

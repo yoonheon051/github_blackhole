@@ -1,7 +1,7 @@
 # 블랙홀 - 리눅스용 C++ (OpenGL ES 3 / EGL)
 #   blackhole_linux         : GNOME 배경화면 (정지 그림 / Hanabi 영상). blackhole_linux.py 의 C++ 판
 #   blackhole_gles_snapshot : GLES 렌더러 확인용 스냅숏 (Python 판과 비교, tests/compare_*.py --exe)
-#   bh_parity_dump, bh_host_engine_test : 시험 (.github/workflows/ci.yml)
+#   bh_parity_dump, bh_host_engine_test, bh_quality_test : 시험 (.github/workflows/ci.yml)
 # Android 라이브 배경화면(android/)과 같은 GLES 렌더러(src/gles)·셰이더를 씀
 #
 #   sudo apt install cmake g++ libegl-dev libgles-dev libegl-mesa0 libcurl4-openssl-dev zlib1g-dev
@@ -81,3 +81,8 @@ add_executable(bh_host_engine_test
 target_include_directories(bh_host_engine_test PRIVATE ${BH_ANDROID_CPP})
 target_link_libraries(bh_host_engine_test PRIVATE bh_core PkgConfig::EGL)
 target_compile_options(bh_host_engine_test PRIVATE -Wall -Wextra)
+
+# 화질 단계 시험 (Windows 판 scene/quality.*, 로그는 시험용으로 바꿔 끼움)
+add_executable(bh_quality_test ../tests/quality_test.cpp ${BH_SRC}/scene/quality.cpp)
+target_include_directories(bh_quality_test PRIVATE ../tests/stub ${BH_SRC})
+target_compile_options(bh_quality_test PRIVATE -Wall -Wextra)

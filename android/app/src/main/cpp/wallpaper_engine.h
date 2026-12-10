@@ -11,6 +11,7 @@
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 
+#include <chrono>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -58,7 +59,7 @@ private:
     bool EnsureScene(int surfW, int surfH);
     void ReleaseScene();
     void ReleaseAll();
-    void DrawFrame(double now);
+    bool DrawFrame(double now);   // 첫 그림을 굽는 중이면 그리지 않고 false
 
     // ---- 스레드 사이에 주고받는 것 (m_ 로 보호) ----
     mutable std::mutex m_;
@@ -84,6 +85,8 @@ private:
     GLuint fbo_ = 0, color_ = 0;
     int canvasW_ = 0, canvasH_ = 0, surfW_ = 0, surfH_ = 0;
     EngineOptions active_;                      // 지금 장면을 만든 옵션
+    std::chrono::steady_clock::time_point sceneStart_{};
+    bool sceneLogged_ = false;
 
     std::thread thread_;
 };

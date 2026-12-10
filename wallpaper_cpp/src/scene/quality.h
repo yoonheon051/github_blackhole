@@ -19,6 +19,9 @@ public:
 
     // 한 프레임 그리는 데 든 시간 (초). 2초 동안 예산의 80% 를 계속 넘으면 한 단계 낮춤
     void ReportFrame(double workSeconds, double now);
+    // 매 루프마다 (정지 그림 단계에서도). 느려서 낮춘 단계는 시간이 지나면 한 단계씩 다시 올려 봄
+    //   (잠깐 무거운 일이 있었을 뿐인데 계속 낮은 품질로 남지 않게). 올리자마자 또 밀리면 기다리는 시간을 늘림
+    void Tick(double now);
 
     Tier tier() const;
     double frameInterval() const;   // 프레임 사이 간격 (초). Static 이면 0
@@ -29,6 +32,9 @@ private:
     PowerState power_{};
     int perfDowngrade_ = 0;          // 느려서 낮춘 단계 수 (전원 상태와 별개로 누적)
     double slowSince_ = -1;
+    double retryAt_ = -1;            // 이 시각에 한 단계 올려 봄 (-1: 없음)
+    double retryWait_ = 0;           // 지금 기다리는 시간 (초)
+    double raisedAt_ = -1;           // 마지막으로 올려 본 시각
 };
 
 }  // namespace bh
