@@ -1,8 +1,10 @@
 # 블랙홀 - 리눅스용 C++ (OpenGL ES 3 / EGL)
+#   blackhole_linux         : GNOME 배경화면 (정지 그림 / Hanabi 영상). blackhole_linux.py 의 C++ 판
 #   blackhole_gles_snapshot : GLES 렌더러 확인용 스냅숏 (Python 판과 비교, tests/compare_*.py --exe)
 # Android 라이브 배경화면(android/)과 같은 GLES 렌더러(src/gles)·셰이더를 씀
 #
-#   sudo apt install cmake g++ libegl-dev libgles-dev libegl-mesa0
+#   sudo apt install cmake g++ libegl-dev libgles-dev libegl-mesa0 libcurl4-openssl-dev zlib1g-dev
+#   (영상: gstreamer1.0-tools gstreamer1.0-plugins-good)
 #   cmake -S wallpaper_cpp/linux -B build_linux -DCMAKE_BUILD_TYPE=Release && cmake --build build_linux -j
 cmake_minimum_required(VERSION 3.21)
 project(blackhole_linux LANGUAGES CXX)
@@ -20,6 +22,8 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(EGL REQUIRED IMPORTED_TARGET egl)
 pkg_check_modules(GLES REQUIRED IMPORTED_TARGET glesv2)
 find_package(Threads REQUIRED)
+find_package(CURL REQUIRED)
+find_package(ZLIB REQUIRED)
 
 # Windows 판과 같이 쓰는 코드 (플랫폼과 무관) + GLES 렌더러
 add_library(bh_core STATIC
@@ -44,5 +48,18 @@ add_executable(blackhole_gles_snapshot
     src/egl_offscreen.cpp
     src/image_io.cpp
 )
-target_link_libraries(blackhole_gles_snapshot PRIVATE bh_core PkgConfig::EGL)
+target_link_libraries(blackhole_gles_snapshot PRIVATE bh_core PkgConfig::EGL ZLIB::ZLIB)
 target_compile_options(blackhole_gles_snapshot PRIVATE -Wall -Wextra)
+
+add_executable(blackhole_linux
+    src/linux_main.cpp
+    src/github_values.cpp
+    src/gnome.cpp
+    src/egl_offscreen.cpp
+    src/image_io.cpp
+)
+target_link_libraries(blackhole_linux PRIVATE bh_core PkgConfig::EGL CURL::libcurl ZLIB::ZLIB)
+target_compile_options(blackhole_linux PRIVATE -Wall -Wextra)
+# gh 도 --login 도 없을 때 git remote 에서 저장소 주인을 찾으려고
+get_filename_component(BH_REPO_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../.. ABSOLUTE)
+target_compile_definitions(blackhole_linux PRIVATE BH_REPO_DIR="${BH_REPO_DIR}")
