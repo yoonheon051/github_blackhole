@@ -162,18 +162,19 @@ float CoolDim(float heat) {
 }
 
 float ContribToScale(int count) {
-    float f = std::log1p(count / 2.0f) / std::log1p(kContribFull / 2.0f);
+    float f = std::log1p(std::max(count, 0) / 2.0f) / std::log1p(kContribFull / 2.0f);   // 음수면 NaN 이 됨
     f = std::clamp(f, 0.0f, 1.0f);
     return kMinScale + (kMaxScale - kMinScale) * f;
 }
 
 float IdleToHeat(float idleHours) {
+    if (!std::isfinite(idleHours)) idleHours = 0;   // NaN 은 clamp 를 지나감
     const double f = (idleHours - phys::COOL_START_H) / (phys::COOL_FULL_H - phys::COOL_START_H);
     return static_cast<float>(1.0 - std::clamp(f, 0.0, 1.0));
 }
 
 float StreakToSpin(int streak) {
-    return static_cast<float>(1.0 + (phys::MAX_SPIN - 1.0) * std::min(streak, phys::STREAK_FULL) / phys::STREAK_FULL);
+    return static_cast<float>(1.0 + (phys::MAX_SPIN - 1.0) * std::clamp(streak, 0, phys::STREAK_FULL) / phys::STREAK_FULL);
 }
 
 float SpinToKerr(float spin) {

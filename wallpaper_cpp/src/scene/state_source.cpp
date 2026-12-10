@@ -1,6 +1,7 @@
 #include "scene/state_source.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "common/json.h"
 
@@ -13,13 +14,21 @@ std::optional<GithubState> FromValue(const std::optional<json::Value>& v) {
     GithubState s;
     if (const json::Value* langs = v->Get("langs"); langs && langs->type == json::Value::Type::Object) {
         for (const auto& [name, w] : langs->obj) {
-            if (w.type == json::Value::Type::Number) s.langs.emplace_back(name, static_cast<float>(w.num));
+            if (w.type == json::Value::Type::Number && std::isfinite(w.num) && w.num > 0) {
+                s.langs.emplace_back(name, static_cast<float>(w.num));
+            }
         }
     }
-    s.contrib = static_cast<int>(v->Num("contrib", 0));
-    s.streak = static_cast<int>(v->Num("streak", 0));
-    s.idleH = static_cast<float>(v->Num("idle_h", 0));
-    s.today = static_cast<int>(v->Num("today", 0));
+    // 손으로 고친 파일이나 깨진 응답이어도 NaN·음수가 화면 계산으로 넘어가지 않게
+    const auto count = [&](const char* key) {
+        const double d = v->Num(key, 0);
+        return std::isfinite(d) ? static_cast<int>(std::clamp(d, 0.0, 1e6)) : 0;
+    };
+    s.contrib = count("contrib");
+    s.streak = count("streak");
+    s.today = count("today");
+    const double idle = v->Num("idle_h", 0);
+    s.idleH = std::isfinite(idle) ? static_cast<float>(std::clamp(idle, 0.0, 1e6)) : 0.0f;
     s.error = v->Str("error");
     s.date = v->Str("date");
     s.savedAt = v->Num("saved_at", 0);

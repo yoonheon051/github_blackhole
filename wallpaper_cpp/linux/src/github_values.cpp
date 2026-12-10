@@ -6,12 +6,16 @@
 #include <array>
 #include <cstdio>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <memory>
 #include <regex>
 #include <set>
 
 #include "common/json.h"
 #include "github/contrib_languages.h"
+#include "gnome.h"
 #include "scene/palette.h"
 #include "scene/state_source.h"
 
@@ -26,6 +30,11 @@ constexpr double MIX_MIN_SHARE = 0.12;
 constexpr float COOL_FULL_H = 24 * 7;
 
 double UnixNow() { return static_cast<double>(std::time(nullptr)); }
+
+// 어떤 값을 이번에 새로 받았는지 (못 받은 값은 지난번 값으로 채움)
+struct Got {
+    bool contrib = false, langs = false, calendar = false;
+};
 
 std::string IsoUtc(double unixSec) {
     const std::time_t t = static_cast<std::time_t>(unixSec);
@@ -124,9 +133,10 @@ std::optional<std::string> HttpGet(const std::string& url, std::string& err) {
     return body;
 }
 
-void FromGh(Values& v, const Overrides& fixed) {
+Got FromGh(Values& v, const Overrides& fixed) {
     const double now = UnixNow();
     GithubState& s = v.state;
+    Got got;
     if (!fixed.contrib) {
         static const char* q =
             "query($from: DateTime!, $to: DateTime!) { viewer { contributionsCollection(from: $from, to: $to) "
@@ -136,8 +146,12 @@ void FromGh(Values& v, const Overrides& fixed) {
         const json::Value* t = d ? Path(&*d, {"data", "viewer", "contributionsCollection", "contributionCalendar",
                                               "totalContributions"})
                                  : nullptr;
-        if (t && t->type == json::Value::Type::Number) s.contrib = static_cast<int>(t->num);
-        else std::fprintf(stderr, "contribution 확인 실패\n");
+        if (t && t->type == json::Value::Type::Number) {
+            s.contrib = static_cast<int>(t->num);
+            got.contrib = true;
+        } else {
+            std::fprintf(stderr, "contribution 확인 실패\n");
+        }
     }
     if (!fixed.lang) {
         // 최근 7일 동안 내가 한 contribution 의 저장소 주 언어별 비중. 언어를 알 수 있는 게 없으면 30일로 봄
@@ -150,6 +164,7 @@ void FromGh(Values& v, const Overrides& fixed) {
                 break;
             }
             s.langs = PickShares(ContributionLanguageScores(*c));
+            got.langs = true;   // 받기는 했음 (비어 있으면 30일로 한 번 더)
             if (!s.langs.empty()) break;
         }
     }
@@ -177,22 +192,24 @@ void FromGh(Values& v, const Overrides& fixed) {
             for (const auto& dc : cal) {
                 if (dc.day == td) s.today = dc.count;
             }
+            got.calendar = true;
         } else {
             std::fprintf(stderr, "스트릭 확인 실패\n");
         }
     }
+    return got;
 }
 
-void FromStatusJson(Values& v, std::string login) {
+Got FromStatusJson(Values& v, std::string login) {
     if (login.empty()) login = RepoOwner();
     if (login.empty()) {
         std::fprintf(stderr, "gh 가 없고 --login 도 없어서 기본값으로 그림\n");
-        return;
+        return {};
     }
     static const std::regex ok("^[A-Za-z0-9][A-Za-z0-9-]{0,38}$");
     if (!std::regex_match(login, ok)) {
         std::fprintf(stderr, "깃허브 아이디가 이상함: %s\n", login.c_str());
-        return;
+        return {};
     }
     std::string err;
     const auto body =
@@ -200,7 +217,7 @@ void FromStatusJson(Values& v, std::string login) {
     const auto st = body ? json::Parse(*body) : std::nullopt;
     if (!st || st->type != json::Value::Type::Object) {
         std::fprintf(stderr, "status.json 받기 실패: %s\n", err.empty() ? "모양이 다름" : err.c_str());
-        return;
+        return {};
     }
     GithubState& s = v.state;
     if (const json::Value* langs = st->Get("languages"); langs && langs->type == json::Value::Type::Object) {
@@ -219,26 +236,103 @@ void FromStatusJson(Values& v, std::string login) {
         s.today = static_cast<int>(st->Num("today", 0));
     }
     v.source = "status.json (" + login + ", " + st->Str("updated_at") + ")";
+    Got got;
+    got.contrib = st->Get("contributions_7d") != nullptr;
+    got.langs = st->Get("languages") != nullptr;
+    got.calendar = st->Get("idle_h") != nullptr;
+    return got;
+}
+
+std::string JsonStr(const std::string& t) {
+    std::string o = "\"";
+    for (unsigned char c : t) {
+        if (c == '"' || c == '\\') o += '\\', o += static_cast<char>(c);
+        else if (c < 0x20) {
+            char b[8];
+            std::snprintf(b, sizeof(b), "\\u%04x", c);
+            o += b;
+        } else o += static_cast<char>(c);
+    }
+    return o + "\"";
+}
+
+// 지난번에 다 받은 값 (state.json 과 같은 모양). 조회에 실패한 값은 이것으로 채움
+std::string CachePath() { return DataDir() + "/values.json"; }
+
+std::optional<GithubState> LoadCache() {
+    std::ifstream f(CachePath(), std::ios::binary);
+    if (!f) return std::nullopt;
+    std::stringstream ss;
+    ss << f.rdbuf();
+    return StateFromJson(ss.str());
+}
+
+void SaveCache(const GithubState& s) {
+    char buf[256];
+    std::string js = "{\"langs\": {";
+    for (size_t i = 0; i < s.langs.size(); ++i) {
+        std::snprintf(buf, sizeof(buf), "%s%s: %.17g", i ? ", " : "", JsonStr(s.langs[i].first).c_str(),
+                      static_cast<double>(s.langs[i].second));
+        js += buf;
+    }
+    int y;
+    unsigned m, d;
+    CivilFromDays(LocalToday(), y, m, d);
+    std::snprintf(buf, sizeof(buf),
+                  "}, \"contrib\": %d, \"streak\": %d, \"idle_h\": %.6f, \"today\": %d, \"date\": \"%04d-%02u-%02u\", "
+                  "\"saved_at\": %.3f}",
+                  s.contrib, s.streak, static_cast<double>(s.idleH), s.today, y, m, d, UnixNow());
+    js += buf;
+    std::error_code ec;
+    std::filesystem::create_directories(DataDir(), ec);
+    const std::string path = CachePath(), tmp = path + ".tmp";
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        if (!(f << js)) return;
+    }
+    std::filesystem::rename(tmp, path, ec);   // 한 번에 바꿔 끼움
+    if (ec) std::filesystem::remove(tmp, ec);
+}
+
+// 못 받은 값을 지난 값으로 채움. 채운 게 있으면 true
+bool FillFromCache(GithubState& s, const Got& got, const Overrides& fixed, const GithubState& c) {
+    bool used = false;
+    if (!got.contrib && !fixed.contrib) s.contrib = c.contrib, used = true;
+    if (!got.langs && !fixed.lang) s.langs = c.langs, used = true;
+    if (!got.calendar) {
+        if (!fixed.streak) s.streak = c.streak;
+        // 쉰 시간은 저장한 뒤로 지난 시간만큼 더함. 오늘 contribution 은 같은 날일 때만
+        if (!fixed.idleH) s.idleH = c.idleH + (c.savedAt > 0 ? static_cast<float>(std::max(UnixNow() - c.savedAt, 0.0) / 3600.0) : 0.0f);
+        const auto day = IsoToDay(c.date);
+        if (!fixed.today) s.today = day && *day == LocalToday() ? c.today : 0;
+        used = true;
+    }
+    return used;
 }
 
 }  // namespace
 
 LangShares PickShares(const std::vector<std::pair<std::string, double>>& score) {
-    std::vector<std::pair<std::string, double>> known;
-    for (const auto& kv : score) {
-        if (IsKnownLanguage(kv.first) && kv.second > 0) known.push_back(kv);
-    }
-    if (known.empty()) known = score;
+    // 언어 점수 → 섞을 언어와 비중 (합 1). 색을 아는 언어 중 비중 큰 MIX_TOP 개, 그중 MIX_MIN_SHARE 이상만.
+    // 비중은 모르는 언어까지 합한 전체에 대해 잼 (모르는 언어가 대부분이면 작은 언어가 색을 차지하지 않게)
+    std::vector<std::pair<std::string, double>> all, known;
     double tot = 0;
-    for (const auto& kv : known) tot += kv.second;
+    for (const auto& kv : score) {
+        if (!(kv.second > 0)) continue;
+        all.push_back(kv);
+        tot += kv.second;
+        if (IsKnownLanguage(kv.first)) known.push_back(kv);
+    }
     if (tot <= 0) return {};
-    std::stable_sort(known.begin(), known.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+    const auto byScore = [](const auto& a, const auto& b) { return a.second > b.second; };
+    std::stable_sort(all.begin(), all.end(), byScore);
+    std::stable_sort(known.begin(), known.end(), byScore);
     if (known.size() > MIX_TOP) known.resize(MIX_TOP);
     std::vector<std::pair<std::string, double>> keep;
     for (const auto& kv : known) {
         if (kv.second / tot >= MIX_MIN_SHARE) keep.push_back(kv);
     }
-    if (keep.empty()) keep.push_back(known.front());
+    if (keep.empty()) keep.push_back(all.front());   // 모르는 언어면 기본색(주황)으로 그려짐
     double s = 0;
     for (const auto& kv : keep) s += kv.second;
     LangShares out;
@@ -318,11 +412,22 @@ Values FetchValues(const std::string& login, const Overrides& fixed) {
     v.source = "기본값";
     const bool allFixed = fixed.lang && fixed.contrib && fixed.streak && fixed.idleH && fixed.today;
     if (!allFixed) {
+        Got got;
         if (GhReady()) {
             v.source = "gh CLI";
-            FromGh(v, fixed);
+            got = FromGh(v, fixed);
         } else {
-            FromStatusJson(v, login);
+            got = FromStatusJson(v, login);
+        }
+        const bool any = fixed.lang || fixed.contrib || fixed.streak || fixed.idleH || fixed.today;
+        got.contrib |= fixed.contrib.has_value();   // 옵션으로 정한 값은 받을 필요가 없었음
+        got.langs |= fixed.lang.has_value();
+        got.calendar |= fixed.streak && fixed.idleH && fixed.today;
+        if (got.contrib && got.langs && got.calendar) {
+            if (!any) SaveCache(v.state);   // 옵션으로 정한 값은 저장하지 않음
+        } else if (const auto c = LoadCache(); c && FillFromCache(v.state, got, fixed, *c)) {
+            v.source += " + 지난 값";
+            std::fprintf(stderr, "받지 못한 값은 지난번 값으로 씀 (%s)\n", CachePath().c_str());
         }
     }
     GithubState& s = v.state;

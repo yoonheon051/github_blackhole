@@ -123,22 +123,26 @@ std::string NumKey(const char* prefix, const json::Value& v, const char* key) {
 
 // ---------------- triggers.py 계산 ----------------
 LangShares PickShares(const std::vector<std::pair<std::string, double>>& score) {
-    // 언어 점수 → 섞을 언어와 비중 (합 1). 비중 큰 MIX_TOP 개 중 MIX_MIN_SHARE 이상만
-    std::vector<std::pair<std::string, double>> known;
-    for (const auto& kv : score) {
-        if (IsKnownLanguage(kv.first) && kv.second > 0) known.push_back(kv);
-    }
-    if (known.empty()) known = score;
+    // 언어 점수 → 섞을 언어와 비중 (합 1). 색을 아는 언어 중 비중 큰 MIX_TOP 개, 그중 MIX_MIN_SHARE 이상만.
+    // 비중은 모르는 언어까지 합한 전체에 대해 잼 (모르는 언어가 대부분이면 작은 언어가 색을 차지하지 않게)
+    std::vector<std::pair<std::string, double>> all, known;
     double tot = 0;
-    for (const auto& kv : known) tot += kv.second;
+    for (const auto& kv : score) {
+        if (!(kv.second > 0)) continue;
+        all.push_back(kv);
+        tot += kv.second;
+        if (IsKnownLanguage(kv.first)) known.push_back(kv);
+    }
     if (tot <= 0) return {};
-    std::stable_sort(known.begin(), known.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+    const auto byScore = [](const auto& a, const auto& b) { return a.second > b.second; };
+    std::stable_sort(all.begin(), all.end(), byScore);
+    std::stable_sort(known.begin(), known.end(), byScore);
     if (known.size() > MIX_TOP) known.resize(MIX_TOP);
     std::vector<std::pair<std::string, double>> keep;
     for (const auto& kv : known) {
         if (kv.second / tot >= MIX_MIN_SHARE) keep.push_back(kv);
     }
-    if (keep.empty()) keep.push_back(known.front());
+    if (keep.empty()) keep.push_back(all.front());   // 모르는 언어면 기본색(주황)으로 그려짐
     double s = 0;
     for (const auto& kv : keep) s += kv.second;
     LangShares out;
@@ -377,7 +381,12 @@ void GithubTriggers::MainCheck() {
         if (contrib) state_.contrib = *contrib;
         if (langs) state_.langs = *langs;
         if (streak && !fixed_.streak) state_.streak = *streak;
-        if (idle && !fixed_.idleH) state_.idleH = *idle;
+        if (idle && !fixed_.idleH) {
+            // 달력은 contribution 반영이 늦으니, 방금 본 사건이 더 최근이면 그 시각을 씀
+            float h = *idle;
+            if (lastEventUnix_ > 0) h = std::min(h, static_cast<float>(std::max(now - lastEventUnix_, 0.0) / 3600.0));
+            state_.idleH = h;
+        }
         if (today && !fixed_.today) state_.today = *today;
         state_.date = DayToIso(LocalToday());
         errMain_ = joined;
@@ -389,8 +398,13 @@ void GithubTriggers::MainCheck() {
 bool GithubTriggers::Baseline(RepoSeen& r, std::string& err) {
     // 처음 볼 때는 지금 상태를 기준으로만 기억 (그 뒤에 생긴 것만 사건)
     const auto commits = client_.Api("repos/" + r.name + "/commits?per_page=50", err);
-    if (!IsArray(commits)) return false;
-    for (const auto& c : commits->arr) r.seen.insert(c.Str("sha"));
+    if (IsArray(commits)) {
+        for (const auto& c : commits->arr) r.seen.insert(c.Str("sha"));
+    } else if (err.find("HTTP 409") != std::string::npos) {
+        err.clear();   // 커밋이 하나도 없는 빈 저장소: 빈 기준으로 시작
+    } else {
+        return false;
+    }
     const auto pulls = client_.Api("repos/" + r.name + "/pulls?state=closed&sort=updated&direction=desc&per_page=10", err);
     if (!IsArray(pulls)) return false;
     for (const auto& p : pulls->arr) r.seen.insert(NumKey("pr", p, "number"));
@@ -402,11 +416,12 @@ bool GithubTriggers::Baseline(RepoSeen& r, std::string& err) {
 
 std::vector<std::pair<std::string, int>> GithubTriggers::Changes(RepoSeen& r, std::string& err) {
     std::vector<std::pair<std::string, int>> out;
-    int mine = 0;
+    int mine = 0, fresh = 0;
     if (const auto commits = client_.Api("repos/" + r.name + "/commits?per_page=50", err); IsArray(commits)) {
         for (const auto& c : commits->arr) {
             const std::string sha = c.Str("sha");
             if (!r.seen.insert(sha).second) continue;
+            ++fresh;
             if (LoginOf(c, "author") == login_ || LoginOf(c, "committer") == login_) ++mine;
         }
     }
@@ -425,8 +440,13 @@ std::vector<std::pair<std::string, int>> GithubTriggers::Changes(RepoSeen& r, st
             if (!(draft && draft->type == json::Value::Type::Bool && draft->b)) out.emplace_back("release", 1);
         }
     }
-    // 기본 브랜치가 아닌 곳에 푸시하면 새 커밋이 안 보이지만, 무언가 올라온 건 맞으니 하나로 침
-    out.insert(out.begin(), {"commit", std::max(mine, 1)});
+    // 기본 브랜치가 아닌 곳에 푸시하면 새 커밋이 안 보이지만, 무언가 올라온 건 맞으니 하나로 침.
+    // 새 커밋이 보이는데 전부 남의 것(공동작업자)이면 내 사건이 아님
+    if (mine > 0) {
+        out.insert(out.begin(), {"commit", mine});
+    } else if (fresh == 0) {
+        out.insert(out.begin(), {"commit", 1});
+    }
     return out;
 }
 
@@ -455,8 +475,8 @@ void GithubTriggers::WatchPoll() {
                 if (created && *created > static_cast<double>(startedUnix_)) {   // 실행 중에 새로 만든 저장소
                     found.emplace_back("repo", 1);
                 } else if (!Baseline(r, err)) {
-                    ok = false;   // 기준을 못 잡았으면 다음에 다시
-                    break;
+                    ok = false;   // 기준을 못 잡은 저장소만 다음에 다시 (나머지는 계속 봄)
+                    continue;
                 }
                 repos_.push_back(std::move(r));
                 continue;
@@ -481,6 +501,7 @@ void GithubTriggers::Push(const std::string& kind, int n) {
     events_.push_back({++seq_, kind, n});
     if (events_.size() > KEEP_EVENTS) events_.erase(events_.begin());
     if (!fixed_.idleH) state_.idleH = 0;   // 방금 활동했으니 다시 뜨거워짐
+    lastEventUnix_ = UnixNow();
     ++version_;
 }
 

@@ -45,7 +45,10 @@ jobs:
           gh release view wallpaper *> $null
           if ($LASTEXITCODE -ne 0) {
             gh release create wallpaper dist/blackhole.exe --title "Windows 배경화면 (blackhole.exe)" --notes $notes --latest=false
+            if ($LASTEXITCODE -ne 0) { throw "릴리스 만들기 실패" }
           } else {
             gh release upload wallpaper dist/blackhole.exe --clobber
+            if ($LASTEXITCODE -ne 0) { throw "blackhole.exe 올리기 실패" }   # pwsh 는 마지막 명령의 결과만 보므로 따로 확인
             gh release edit wallpaper --notes $notes
+            if ($LASTEXITCODE -ne 0) { throw "릴리스 설명 바꾸기 실패" }
           }

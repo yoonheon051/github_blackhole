@@ -82,6 +82,7 @@ private:
     unsigned version_ = 1, seenVersion_ = 0;
     std::vector<GithubEvent> events_;
     long long seq_ = 0;
+    double lastEventUnix_ = 0;   // 마지막 사건 시각 (달력보다 최근이면 식는 시간을 이것으로)
     std::string errMain_, errWatch_;
 
     // 워커만 씀

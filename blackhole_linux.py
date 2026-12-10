@@ -18,7 +18,9 @@ Windows 판(wallpaper_cpp) 방식은 쓸 수 없다. 대신 깃허브 값(언어
   테스트: --lang Python:3,Kotlin:2  --contrib 40  --streak 14  --idle 120  --size 2560x1440
 """
 import argparse
+import datetime as dt
 import json
+import math
 import os
 import re
 import shutil
@@ -129,17 +131,71 @@ def gh_ready():
     return bool(gh) and subprocess.run([gh, "auth", "status"], capture_output=True).returncode == 0
 
 
+VALUES_CACHE = os.path.join(DATA_DIR, "values.json")   # 지난번에 다 받은 값 (C++ 판과 같은 파일·모양)
+
+
+def _finite(x, default=0.0):
+    try:
+        x = float(x)
+    except (TypeError, ValueError):
+        return default
+    return x if math.isfinite(x) else default
+
+
+def _load_cache():
+    try:
+        with open(VALUES_CACHE, encoding="utf-8") as f:
+            c = json.load(f)
+        return c if isinstance(c, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _save_cache(v):
+    os.makedirs(DATA_DIR, exist_ok=True)
+    tmp = VALUES_CACHE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"langs": v["langs"], "contrib": v["contrib"], "streak": v["streak"], "idle_h": v["idle_h"],
+                   "today": v["today"], "date": dt.date.today().isoformat(), "saved_at": time.time()}, f)
+    os.replace(tmp, VALUES_CACHE)   # 한 번에 바꿔 끼움
+
+
+def _fill_from_cache(v, got, c):
+    """못 받은 값을 지난 값으로 채움 (C++ 판 FillFromCache 와 같음)"""
+    if "contrib" not in got:
+        v["contrib"] = int(min(max(_finite(c.get("contrib")), 0), 1e6))
+    if "langs" not in got:
+        langs = c.get("langs") if isinstance(c.get("langs"), dict) else {}
+        v["langs"] = {k: _finite(w) for k, w in langs.items() if _finite(w) > 0}
+    if "calendar" not in got:
+        v["streak"] = int(min(max(_finite(c.get("streak")), 0), 1e6))
+        saved = _finite(c.get("saved_at"))
+        # 쉰 시간은 저장한 뒤로 지난 시간만큼 더함. 오늘 contribution 은 같은 날일 때만
+        v["idle_h"] = min(max(_finite(c.get("idle_h")), 0), 1e6) + (max(time.time() - saved, 0) / 3600 if saved > 0 else 0)
+        same_day = c.get("date") == dt.date.today().isoformat()
+        v["today"] = int(min(max(_finite(c.get("today")), 0), 1e6)) if same_day else 0
+
+
 def fetch_values(a):
-    """{langs, contrib, streak, idle_h, source}. 실패한 값은 기본값"""
-    v = {"langs": {}, "contrib": 0, "streak": 0, "idle_h": 0.0, "source": "기본값"}
+    """{langs, contrib, streak, idle_h, today, source}. 받지 못한 값은 지난번 값 (그것도 없으면 기본값)"""
+    v = {"langs": {}, "contrib": 0, "streak": 0, "idle_h": 0.0, "today": 0, "source": "기본값"}
+    got = set()
     if gh_ready():
         v["source"] = "gh CLI"
-        try:
-            v["contrib"] = tg.github_contributions()
-            v["langs"] = tg.github_languages()
-            v["streak"], v["idle_h"] = tg.streak_and_idle(tg.github_calendar())
-        except Exception as e:  # noqa: BLE001
-            print(f"gh 조회 일부 실패: {e}", file=sys.stderr)
+        for key, get in (("contrib", lambda: tg.github_contributions()),
+                         ("langs", lambda: tg.github_languages()),
+                         ("calendar", lambda: tg.github_calendar())):
+            try:
+                r = get()
+            except Exception as e:  # noqa: BLE001
+                print(f"gh 조회 실패 ({key}): {e}", file=sys.stderr)
+                continue
+            if key == "calendar":
+                v["streak"], v["idle_h"] = tg.streak_and_idle(r)
+                v["today"] = r[-1][1] if r and r[-1][0] == dt.date.today() else 0
+            else:
+                v[key] = r
+            got.add(key)
     else:
         login = a.login or repo_owner()
         url = f"https://raw.githubusercontent.com/{login}/github_blackhole/output/status.json"
@@ -148,8 +204,36 @@ def fetch_values(a):
                 st = json.load(r)
             v.update(langs=st.get("languages", {}), contrib=st.get("contributions_7d", 0),
                      source=f"status.json ({login}, {st.get('updated_at', '?')})")
+            got.update(("contrib", "langs"))
+            if "idle_h" in st:   # 쉰 시간: Actions 가 잰 값 + 그 뒤로 지난 시간 (C++·Android 판과 같음)
+                upd = st.get("updated_at", "")
+                try:
+                    ago = time.time() - dt.datetime.fromisoformat(upd.replace("Z", "+00:00")).timestamp()
+                except ValueError:
+                    ago = 0
+                v["streak"] = st.get("streak", 0)
+                v["idle_h"] = st["idle_h"] + max(ago, 0) / 3600
+                v["today"] = st.get("today", 0) if st.get("date") == dt.date.today().isoformat() else 0
+                got.add("calendar")
         except Exception as e:  # noqa: BLE001
             print(f"status.json 받기 실패: {e}", file=sys.stderr)
+    fixed = {k for k in ("lang", "contrib", "streak", "idle") if getattr(a, k) is not None}
+    if a.lang is not None:
+        got.add("langs")
+    if a.contrib is not None:
+        got.add("contrib")
+    if {"streak", "idle"} <= fixed:
+        got.add("calendar")
+    if got >= {"contrib", "langs", "calendar"}:
+        if not fixed:   # 옵션으로 정한 값은 저장하지 않음
+            try:
+                _save_cache(v)
+            except OSError as e:
+                print(f"지난 값 저장 실패: {e}", file=sys.stderr)
+    elif (c := _load_cache()) is not None:
+        _fill_from_cache(v, got, c)
+        v["source"] += " + 지난 값"
+        print(f"받지 못한 값은 지난번 값으로 씀 ({VALUES_CACHE})", file=sys.stderr)
     if a.lang is not None:
         v["langs"] = tg.parse_langs(a.lang)
     for k in ("contrib", "streak"):

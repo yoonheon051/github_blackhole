@@ -38,13 +38,19 @@ def main():
     ap.add_argument("--no-phone", action="store_true", help="폰 배경화면·위젯 이미지는 만들지 않음")
     a = ap.parse_args()
 
+    # 깃허브 조회는 그림을 그리기 전에 전부 함. 하나라도 실패하면 아무 파일도 쓰지 않고 실패로 끝냄
+    #   (Actions 가 output 브랜치에 올리지 않아서, 기본값 그림 대신 지난번 결과가 그대로 남음)
     langs = tg.parse_langs(a.lang)
-    if a.lang is None:
-        try:
+    cal = None
+    try:
+        if a.lang is None:
             langs = tg.github_languages(a.login)
-        except Exception as e:  # noqa: BLE001  언어를 몰라도 기본색으로 계속
-            print(f"언어 확인 실패: {e}", file=sys.stderr)
-    contrib = a.contrib if a.contrib is not None else tg.github_contributions(a.login)
+        contrib = a.contrib if a.contrib is not None else tg.github_contributions(a.login)
+        if a.contrib is None:
+            cal = tg.github_calendar(days=60, login=a.login)
+    except Exception as e:  # noqa: BLE001
+        print(f"깃허브 확인 실패, 아무것도 만들지 않음: {e}", file=sys.stderr)
+        return 1
     tint = tg.lang_palette(langs)
     scale = tg.contrib_to_scale(contrib)
     print(f"언어: {tg.describe_langs(langs)}  최근 {tg.CONTRIB_DAYS}일 contribution: {contrib}  크기: {scale:.2f}")
@@ -81,19 +87,15 @@ def main():
         make_phone(os.path.join(out_dir, "phone"), pw, ph, tint, scale, langs, contrib)
 
     # 프로필·Android 라이브 배경화면에서 쓸 수 있게 현재 값도 같이 저장
-    #   streak·idle_h·today 는 잔디 달력에서 (못 받으면 빠짐. 앱은 없는 값을 기본값으로 씀)
+    #   streak·idle_h·today 는 잔디 달력에서 (--contrib 로 직접 지정하면 빠짐. 앱은 없는 값을 기본값으로 씀)
     status = {"languages": {k: round(v, 3) for k, v in langs.items()},
               "languages_text": tg.describe_langs(langs) if langs else "",
               "contributions_7d": contrib, "scale": round(scale, 3),
               "updated_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
-    if a.contrib is None:
-        try:
-            cal = tg.github_calendar(days=60, login=a.login)
-            streak, idle_h = tg.streak_and_idle(cal, today=cal[-1][0] if cal else None)
-            status.update(streak=streak, idle_h=round(idle_h, 2),
-                          today=cal[-1][1] if cal else 0, date=cal[-1][0].isoformat() if cal else "")
-        except Exception as e:  # noqa: BLE001
-            print(f"잔디 달력 확인 실패 (streak·idle 빠짐): {e}", file=sys.stderr)
+    if cal is not None:
+        streak, idle_h = tg.streak_and_idle(cal, today=cal[-1][0] if cal else None)
+        status.update(streak=streak, idle_h=round(idle_h, 2),
+                      today=cal[-1][1] if cal else 0, date=cal[-1][0].isoformat() if cal else "")
     with open(os.path.join(out_dir, "status.json"), "w", encoding="utf-8") as f:
         json.dump(status, f, ensure_ascii=False)
 
@@ -137,4 +139,4 @@ def make_phone(out, pw, ph, tint, scale, langs, contrib):
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
