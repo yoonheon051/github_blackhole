@@ -63,6 +63,58 @@ int main() {
         // 보이는 채로 소멸 (스레드 정리)
     }
     check(true, "보이는 채로 엔진 지우기");
+
+    using Ms = std::chrono::duration<double, std::milli>;
+    const auto since = [](std::chrono::steady_clock::time_point t) { return Ms(std::chrono::steady_clock::now() - t).count(); };
+    const auto waitFrames = [](bh::WallpaperEngine& e, double maxMs) {
+        const auto t = std::chrono::steady_clock::now();
+        while (e.frames() == 0 && Ms(std::chrono::steady_clock::now() - t).count() < maxMs) std::this_thread::sleep_for(5ms);
+        return Ms(std::chrono::steady_clock::now() - t).count();
+    };
+    bh::EngineOptions big;
+    big.renderScale = 1.0f;   // 큰 폰 화면 그대로: 첫 굽기가 몇 초 걸림
+    {
+        // 굽는 중에 화면이 없어져도 (Android 메인 스레드의 surfaceDestroyed) 기다리지 않음
+        bh::WallpaperEngine e;
+        e.SetOptions(big);
+        e.SetVisible(true);
+        e.SetWindow(FakeWindow(1440, 3200));
+        std::this_thread::sleep_for(300ms);   // 굽기 시작
+        const auto t0 = std::chrono::steady_clock::now();
+        e.SetWindow(EGLNativeWindowType{});
+        const double ms = since(t0);
+        std::printf("     굽는 중 화면 놓기 %.1fms\n", ms);
+        check(ms < 200, "굽는 중에도 화면을 바로 놓음 (메인 스레드를 막지 않음)");
+    }
+    {
+        // 굽는 중에 엔진을 지워도 굽기를 취소하고 바로 끝남
+        const auto t0 = std::chrono::steady_clock::now();
+        {
+            bh::WallpaperEngine e;
+            e.SetOptions(big);
+            e.SetVisible(true);
+            e.SetWindow(FakeWindow(1440, 3200));
+            std::this_thread::sleep_for(300ms);
+        }
+        const double ms = since(t0) - 300;
+        std::printf("     굽는 중 엔진 지우기 %.1fms\n", ms);
+        check(ms < 500, "굽는 중에 지워도 굽기를 취소하고 바로 끝남");
+    }
+    {
+        // 미리보기 → 실제 배경화면처럼 같은 크기 엔진을 새로 만들면, 남겨 둔 그림을 써서 굽지 않음
+        bh::EngineOptions o;
+        double first = 0, second = 0;
+        for (int k = 0; k < 2; ++k) {
+            bh::WallpaperEngine e;
+            e.SetStateJson(R"({"langs":{"Go":1},"contrib":7,"streak":2,"idle_h":3,"today":1})");
+            e.SetOptions(o);
+            e.SetVisible(true);
+            e.SetWindow(FakeWindow(720, 1600));
+            (k == 0 ? first : second) = waitFrames(e, 10000);
+        }
+        std::printf("     첫 프레임까지: 처음 %.0fms, 같은 크기로 다시 %.0fms\n", first, second);
+        check(second < first / 3 && second < 300, "같은 크기·값이면 다시 굽지 않음");
+    }
     std::printf(fails ? "\n실패 %d\n" : "\n모두 통과\n", fails);
     return fails ? 1 : 0;
 }

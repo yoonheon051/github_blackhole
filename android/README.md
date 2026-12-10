@@ -80,7 +80,7 @@ APK는 빌드하지 못했지만, 아래는 이 저장소에서 확인했다.
   | 오늘 12 contribution 빛 | 52.2 dB |
   | 위 효과 모두 | 44.9 dB |
 
-- **WallpaperEngine 스레드 처리**: `app/src/main/cpp/tests/host_engine_test.cpp`가 창 대신 pbuffer로 같은 엔진을 돌린다. 숨기면 멈춤, 화면 없어짐(기다렸다 돌아옴), 같은 크기 화면 다시 붙이기(다시 굽지 않음), 돌리기, 옵션 바꾸기, 보이는 채로 지우기를 모두 통과했다.
+- **WallpaperEngine 스레드 처리**: `app/src/main/cpp/tests/host_engine_test.cpp`가 창 대신 pbuffer로 같은 엔진을 돌린다. 숨기면 멈춤, 화면 없어짐(기다렸다 돌아옴), 같은 크기 화면 다시 붙이기(다시 굽지 않음), 돌리기, 옵션 바꾸기, 보이는 채로 지우기를 모두 통과했다. 큰 화면(1440×3200)을 굽는 중에 화면이 없어져도 `SetWindow(nullptr)`가 바로 돌아오고(전에는 굽기가 끝날 때까지 메인 스레드가 기다려서 ANR 위험), 굽는 중에 엔진을 지우면 굽기를 취소하고 바로 끝나며, 같은 크기 엔진을 새로 만들면(미리보기 → 실제 배경화면) 다시 굽지 않는 것도 시험한다. CI가 PR마다 돌린다.
 - **Kotlin**: Robolectric `android-all`(Android 15 API)로 컴파일된다. JNI 함수 이름과 시그니처가 C++ 쪽과 맞는다.
 - **C++ (Android 모드)**: `__ANDROID__`를 켜고 JNI·ANativeWindow 선언만 둔 채 문법 검사를 통과했다.
 
