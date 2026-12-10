@@ -36,7 +36,7 @@ jobs:
           name: blackhole-exe
           path: dist/blackhole.exe
 
-      - name: 'wallpaper' 릴리스에 올리기
+      - name: "'wallpaper' 릴리스에 올리기"
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
