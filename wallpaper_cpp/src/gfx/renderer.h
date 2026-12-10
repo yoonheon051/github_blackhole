@@ -1,0 +1,96 @@
+#pragma once
+// 그리기 순서
+//   켤 때: 블랙홀 크기마다 빛 길 계산을 한 번 굽고(physics) 텍스처로 올림. 같은 크기 모니터끼리는 같이 씀
+//   1) 처음 몇 프레임(스왑체인 버퍼 수만큼): 우주 배경을 화면 전체에
+//   2) 매 프레임: 보이는 모니터의 블랙홀 정사각형만 (별빛 휜 배경 + 블랙홀을 한 번에)
+//   3) Present 에 '바뀐 곳 = 블랙홀 영역'만 알려 줌 → DWM 도 그 부분만 다시 합성
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "gfx/gpu.h"
+#include "physics/blackhole_model.h"
+#include "scene/background.h"
+#include "scene/effects.h"
+#include "scene/palette.h"
+
+namespace bh {
+
+struct HoleLayout {
+    int cx, cy;   // 그림판 좌표 (모니터 가운데)
+    int size;     // 정사각형 한 변 (px)
+};
+
+struct SceneParams {
+    Palette palette;     // 식은 정도까지 반영한 팔레트
+    float dim = 1;       // 밝기 배율
+    float scale = 1;     // 블랙홀 크기 비율
+    float kerr = 0;      // 블랙홀 자전 빠르기 (0~1)
+};
+
+class Renderer {
+public:
+    // blackBg: 배경 대신 검정 (Python 결과와 비교하는 스냅숏용)
+    bool Init(Gpu& gpu, const std::vector<HoleLayout>& holes, const SceneParams& scene, bool blackBg = false);
+
+    // tw: 원반이 돈 양 (render.py 의 t × SPIN_SPEED). 보이는 블랙홀만 그리고 화면에 내보냄
+    HRESULT DrawAndPresent(double tw, const std::vector<bool>& visible);
+    // 그리기만 (스냅숏용). 바뀐 사각형을 돌려줌 (비어 있으면 전체)
+    std::vector<RECT> Draw(double tw, const std::vector<bool>& visible);
+
+    // 다음 프레임에 화면 전체(배경 포함)를 다시 칠함
+    void InvalidateAll() { fullRedrawLeft_ = gpu_ ? gpu_->bufferCount() : 1; }
+
+    // ---- 실시간 반영 (5단계) ----
+    // 색·밝기: 매 프레임 바꿔도 가벼움 (상수 버퍼만). 바뀌었으면 true
+    bool SetLook(const Palette& palette, float dim);
+    float bakedScale() const { return scene_.scale; }
+    float bakedKerr() const { return scene_.kerr; }
+    std::vector<int> GeometrySizes() const;   // 구워야 하는 크기들 (워커 스레드가 이 크기로 BakeGeometry)
+    // 워커가 구운 결과(GeometrySizes 순서)를 올려서 바꿔 끼움
+    bool ReplaceGeometry(const std::vector<phys::HoleGeometry>& baked, float scale, float kerr);
+    // 배경 빛 색 (상수 버퍼만 바꾸고 화면 전체를 한 번 다시 칠함)
+    void SetTint(const Rgb& tint);
+
+    // ---- 사건 효과 (6단계) ----
+    // 다음 Draw 때 모든 블랙홀 위에 더할 빛 점과 플레어 주변 빛. 비우면 효과 없음 (추가 비용 0)
+    void SetEffects(const std::vector<FxSplat>& splats, const Rgb& glow);
+
+private:
+    struct Geometry {   // 블랙홀 크기 하나의 구운 결과 (GPU 텍스처)
+        int size = 0;
+        ComPtr<ID3D11ShaderResourceView> a, b, lens;
+    };
+    bool CreateBackground();
+    void UploadBackgroundConstants();
+    std::vector<HoleSpot> BackgroundSpots() const;
+    bool CreateDiskTexture();
+    bool CreateEffects();
+    bool UploadGeometry(const phys::HoleGeometry& g, int size, Geometry& out);
+
+    Gpu* gpu_ = nullptr;
+    std::vector<HoleLayout> holes_;
+    std::vector<int> holeGeom_;   // 블랙홀마다 쓰는 geoms_ 번호
+    std::vector<Geometry> geoms_;
+    SceneParams scene_;
+    bool blackBg_ = false;
+    UINT fullRedrawLeft_ = 0;
+
+    ComPtr<ID3D11VertexShader> vs_;
+    ComPtr<ID3D11PixelShader> bgPs_, holePs_;
+    ComPtr<ID3D11Buffer> holeCb_, bgCb_;
+    Rgb tint_{};
+    ComPtr<ID3D11ShaderResourceView> bgSrv_, diskSrv_;
+    ComPtr<ID3D11RasterizerState> raster_;
+
+    // 사건 효과
+    ComPtr<ID3D11VertexShader> fxVs_;
+    ComPtr<ID3D11PixelShader> fxPs_;
+    ComPtr<ID3D11Buffer> fxBuf_;
+    ComPtr<ID3D11ShaderResourceView> fxSrv_;
+    ComPtr<ID3D11BlendState> addBlend_;
+    UINT fxCount_ = 0;
+    Rgb fxGlow_{};
+};
+
+}  // namespace bh

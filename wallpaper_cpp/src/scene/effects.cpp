@@ -1,0 +1,302 @@
+#include "scene/effects.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "physics/constants.h"
+
+namespace bh {
+namespace {
+
+using namespace phys;
+
+// effects.py 위쪽 설정값과 같아야 함
+const double TILT = std::sin(DISK_INCL_DEG * kPi / 180);   // render.py DISK_TILT
+constexpr double ISCO = HORIZON * 1.3;                     // 가장 안쪽 안정 궤도. 여기서부터 곤두박질침
+constexpr Rgb REDSHIFT_TINT{1.0f, 0.25f, 0.08f};           // 지평선 근처에서 붉어지는 색
+constexpr size_t MAX_PARTICLES = 24;
+constexpr int TRAIL = 28;               // 꼬리 점 개수
+constexpr double TRAIL_STEP = 0.0035;   // 꼬리 점 사이 간격 (경로 진행 비율)
+constexpr int SPOT_TRAIL = 24;
+constexpr double SPOT_ARC = 0.05;       // 핫스팟 꼬리 점 사이 각도
+constexpr int AMBIENT_MAX = 24;
+constexpr double AMBIENT_DUR_LO = 55.0, AMBIENT_DUR_HI = 85.0;
+constexpr int AMBIENT_TRAIL = 8;
+constexpr int PATH_N = 400;             // 빨려 드는 빛 경로 칸 수
+
+double DiskIn() { return R_IN * HORIZON / B_CRIT; }   // 원반 안쪽 끝 (그림 좌표)
+
+double Smooth(double x) {
+    x = std::clamp(x, 0.0, 1.0);
+    return x * x * (3 - 2 * x);
+}
+
+// 원반 위 각도에서의 도플러 밝기 배율. 다가오는 쪽(cos φ < 0, 화면 왼쪽)이 밝음
+double Doppler(double phi, double s) {
+    const double b = 1.0 + s * -std::cos(phi);
+    return b * b * b / (1.0 + s * s * 3);
+}
+
+Rgb Mix(const Rgb& a, float ka, float add) {   // a·ka + add
+    return {a[0] * ka + add, a[1] * ka + add, a[2] * ka + add};
+}
+
+}  // namespace
+
+double FxRandom::Uniform(double lo, double hi) {
+    double v;
+    if (pos_ < replay_.size()) v = replay_[pos_++];
+    else v = std::uniform_real_distribution<double>(0.0, 1.0)(gen_);
+    return lo + (hi - lo) * v;
+}
+
+// ---------------- 사건 → 효과 ----------------
+void HoleEffects::Trigger(const std::string& kind, int n, double now) {
+    if (kind == "commit") Infall(std::min(n, 8), now);
+    else if (kind == "repo") Infall(6, now);
+    else if (kind == "merge") Flare(now, 1.0, 7.0, 1);
+    else if (kind == "release") Flare(now, 1.5, 10.0, 2);
+}
+
+void HoleEffects::Infall(int k, double now) {
+    const double h = HORIZON, knee = 0.8;
+    for (int i = 0; i < k; ++i) {
+        if (particles_.size() >= MAX_PARTICLES) break;
+        Particle p;
+        p.r0 = rng_.Uniform(0.8, 1.0);
+        // 경로: 천천히 감겨 들어오다(u < knee) ISCO 를 넘으면 빠르게 떨어짐
+        std::vector<double> rad(PATH_N), phi(PATH_N);
+        for (int j = 0; j < PATH_N; ++j) {
+            const double u = static_cast<double>(j) / (PATH_N - 1);
+            const double s1 = std::clamp(u / knee, 0.0, 1.0), s2 = std::clamp((u - knee) / (1 - knee), 0.0, 1.0);
+            rad[j] = u < knee ? ISCO + (p.r0 - ISCO) * std::pow(1 - s1, 1.3) : ISCO - (ISCO - h * 0.97) * std::pow(s2, 1.4);
+        }
+        // 각속도는 케플러 회전처럼 안쪽일수록 빠름 (반지름^-1.5). 전체 바퀴 수를 맞춰 적분
+        phi[0] = 0;
+        double wPrev = std::pow(std::max(rad[0], h), -1.5);
+        for (int j = 1; j < PATH_N; ++j) {
+            const double w = std::pow(std::max(rad[j], h), -1.5);
+            phi[j] = phi[j - 1] + (w + wPrev) / 2 / (PATH_N - 1);
+            wPrev = w;
+        }
+        const double turns = rng_.Uniform(1.4, 1.9);
+        const double off = rng_.Uniform(0, 2 * kPi);
+        const double total = phi[PATH_N - 1];
+        p.rad.resize(PATH_N);
+        p.phi.resize(PATH_N);
+        for (int j = 0; j < PATH_N; ++j) {
+            p.rad[j] = static_cast<float>(rad[j]);
+            p.phi[j] = static_cast<float>(phi[j] / total * 2 * kPi * turns + off);
+        }
+        p.start = now + i * 0.55 + rng_.Uniform(0, 0.3);
+        p.dur = rng_.Uniform(4.6, 5.8);
+        p.bright = rng_.Uniform(0.85, 1.15);
+        particles_.push_back(std::move(p));
+    }
+}
+
+void HoleEffects::Flare(double now, double bright, double dur, int count) {
+    const double base = rng_.Uniform(0, 2 * kPi);
+    for (int k = 0; k < count; ++k) {
+        Spot s;
+        s.start = now + k * 0.8;
+        s.dur = dur - k * 0.8;
+        s.r = ISCO * rng_.Uniform(1.02, 1.12);
+        s.phi0 = base + k * kPi;                 // 점이 둘이면 반대편에서 시작
+        s.period = rng_.Uniform(2.6, 3.0);       // 한 바퀴 시간 (초)
+        s.bright = bright;
+        spots_.push_back(s);
+    }
+}
+
+void HoleEffects::SetAmbient(int n, double now) {
+    n = std::clamp(n, 0, AMBIENT_MAX);
+    while (static_cast<int>(ambient_.size()) > n) ambient_.pop_back();
+    while (static_cast<int>(ambient_.size()) < n) ambient_.push_back(NewAmbient(now, false));
+}
+
+HoleEffects::Ambient HoleEffects::NewAmbient(double now, bool fresh) {
+    // 새로 생기는 것은 경로 아무 데서나 시작해서 한꺼번에 몰리지 않음 (fresh 면 바깥 끝에서)
+    Ambient a;
+    a.dur = rng_.Uniform(AMBIENT_DUR_LO, AMBIENT_DUR_HI);
+    a.start = now - (fresh ? 0.0 : rng_.Uniform(0, a.dur));
+    a.r0 = rng_.Uniform(0.75, 0.98);
+    a.phi = rng_.Uniform(0, 2 * kPi);
+    a.bright = rng_.Uniform(0.7, 1.2);
+    return a;
+}
+
+void HoleEffects::Clear() {
+    particles_.clear();
+    spots_.clear();
+    ambient_.clear();
+    ambLastSet_ = false;
+}
+
+// ---------------- 빛 점 만들기 ----------------
+void HoleEffects::ToPicture(double x, double y, float& px, float& py) const {
+    // 원반 좌표 → 그림 좌표 (effects.py _to_pixel 에서 반 해상도 변환만 뺀 것)
+    const double cr = std::cos(ROLL_DEG * kPi / 180), sr = std::sin(ROLL_DEG * kPi / 180);
+    px = static_cast<float>((x * cr + y * sr) * scale_);
+    py = static_cast<float>((-x * sr + y * cr) * scale_);
+}
+
+void HoleEffects::Splat(float px, float py, float sig, float amp, const Rgb& color) {
+    if (amp <= 1e-3f || out_->size() >= kMaxSplats) return;
+    out_->push_back({px, py, sig, amp, color[0], color[1], color[2], 0});
+}
+
+bool HoleEffects::Point(float rad, float phi, float amp, float sig, const Rgb& color, float lens, float lens2,
+                        float& px, float& py) {
+    // 블랙홀 뒤로 간 점은 검은 원에 가려지고, 대신 중력렌즈로 휜 상이 위쪽 빛 고리를 따라 넘어감.
+    // lens2 > 0 이면 앞쪽에 있는 동안 검은 원 바로 아래에 생기는 가는 두 번째 상도 그림
+    const double h = HORIZON;
+    const double x = rad * std::cos(phi), ys = -rad * std::sin(phi);   // 원반 앞쪽은 φ = −90°
+    const double y = ys * TILT;
+    const bool hidden = ys < 0 && std::hypot(x, y) < h * 1.03;
+    ToPicture(x, y, px, py);
+    if (!hidden) Splat(px, py, sig, amp, color);
+    const double rr = std::max(static_cast<double>(rad), 1e-3);
+    const double back = std::clamp(-ys / rr * 1.6, 0.0, 1.0);
+    if (lens > 0 && back > 0) {
+        const double ri = h * 1.32 + (rad - h) * 0.3;
+        const double ang = std::atan2(-std::abs(std::sin(phi)), std::cos(phi));
+        float lx, ly;
+        ToPicture(ri * std::cos(ang), ri * std::sin(ang), lx, ly);
+        Splat(lx, ly, sig * 0.85f, static_cast<float>(amp * lens * back), color);
+    }
+    const double front = std::clamp(ys / rr * 1.6, 0.0, 1.0);
+    if (lens2 > 0 && front > 0) {
+        const double ri = h * 1.07;
+        const double ang = std::atan2(std::abs(std::sin(phi)), std::cos(phi));
+        float lx, ly;
+        ToPicture(ri * std::cos(ang), ri * std::sin(ang), lx, ly);
+        Splat(lx, ly, sig * 0.6f, static_cast<float>(amp * lens2 * front), color);
+    }
+    return hidden;
+}
+
+void HoleEffects::Build(double now, float scale, const Rgb& tint, std::vector<FxSplat>& out, Rgb& glow) {
+    out.clear();
+    glow = {0, 0, 0};
+    out_ = &out;
+    scale_ = scale;
+    DrawAmbient(now, tint);   // 오늘의 빛은 회전 각도를 쌓아 가므로 효과가 없어도 시각을 기록
+    if (!Active()) return;
+    DrawParticles(now, tint);
+    const double g = DrawSpots(now, tint);
+    if (g >= 0.01) {
+        // 플레어가 밝을 때 주변 빛 고리와 원반 안쪽도 은은하게 밝아짐 (도플러 깜빡임을 따라감)
+        const float k = static_cast<float>(std::min(g, 2.5) * 0.35);
+        glow = {k * (tint[0] * 0.5f + 0.5f), k * (tint[1] * 0.5f + 0.5f), k * (tint[2] * 0.5f + 0.5f)};
+    }
+    out_ = nullptr;
+}
+
+void HoleEffects::DrawAmbient(double now, const Rgb& tint) {
+    // 오늘의 빛: 원반 무늬처럼 케플러 회전(안쪽이 빠름)하며 천천히 안쪽으로 감겨 듦
+    const double dt = ambLastSet_ ? std::min(now - ambLast_, 0.5) : 0.0;
+    ambLast_ = now;
+    ambLastSet_ = true;
+    const float sig = static_cast<float>(0.009 * scale_);
+    for (auto& a : ambient_) {
+        double u = (now - a.start) / a.dur;
+        if (u >= 1) {   // 안쪽 끝에 닿음 → 바깥에서 새로
+            a = NewAmbient(now, true);
+            u = 0.0;
+        }
+        const double rad = ISCO + (a.r0 - ISCO) * std::pow(1 - u, 1.2);
+        const double w = SPIN_SPEED * std::pow(DiskIn() / rad, 1.5);   // 각속도 (라디안/초)
+        a.phi += w * dt;
+        const double env = Smooth(u / 0.06) * Smooth((1 - u) / 0.08);
+        const double heat = 1 - (rad - ISCO) / std::max(a.r0 - ISCO, 1e-3);
+        const Rgb col = Mix(tint, static_cast<float>(0.75 - 0.25 * heat), static_cast<float>(0.25 + 0.25 * heat));
+        double fall = 1;
+        for (int k = 0; k < AMBIENT_TRAIL; ++k, fall *= 0.8) {
+            const double phi = a.phi - k * w * 0.12;   // 꼬리: 조금 전 위치들
+            const double amp = 0.45 * a.bright * env * (0.6 + 0.8 * heat) * Doppler(phi, 0.3) * fall;
+            float px, py;
+            Point(static_cast<float>(rad), static_cast<float>(phi), static_cast<float>(amp), sig, col, 0.6f, 0, px, py);
+        }
+    }
+}
+
+void HoleEffects::DrawParticles(double now, const Rgb& tint) {
+    const double h = HORIZON;
+    std::vector<Particle> keep;
+    keep.reserve(particles_.size());
+    for (auto& p : particles_) {
+        const double age = now - p.start;
+        if (age < 0) {
+            keep.push_back(std::move(p));
+            continue;
+        }
+        const double u = age / p.dur;
+        if (u >= 1) continue;   // 지평선 앞에서 이미 다 사라짐
+        double fall = 1;
+        for (int k = 0; k < TRAIL; ++k, fall *= 0.9) {   // 머리부터 꼬리까지
+            const double uk = u - k * TRAIL_STEP;
+            if (uk < 0) break;
+            const double f = uk * (PATH_N - 1);
+            const int j0 = std::min(static_cast<int>(f), PATH_N - 2);
+            const double a = f - j0;
+            const double rad = p.rad[j0] + (p.rad[j0 + 1] - p.rad[j0]) * a;
+            const double phi = p.phi[j0] + (p.phi[j0 + 1] - p.phi[j0]) * a;
+            // 안쪽으로 올수록 뜨거워짐 (ISCO 에서 가장 밝음)
+            const double heat = std::clamp((p.r0 - rad) / (p.r0 - ISCO), 0.0, 1.0);
+            // ISCO 안쪽: 중력 적색편이로 붉어지고 어두워짐 (지평선에서 0)
+            const double g = std::sqrt(std::clamp((rad - h * 0.97) / (ISCO - h * 0.97), 0.0, 1.0));
+            const double amp = p.bright * Smooth(u / 0.08) * (0.6 + 1.1 * heat) * g * g * Doppler(phi, 0.3) * fall;
+            const Rgb hot = Mix(tint, static_cast<float>(1 - 0.45 * heat), static_cast<float>(0.45 * heat));
+            const float red = static_cast<float>(std::pow(g, 2.5));   // 밝기보다 먼저 붉어지게
+            Rgb color;
+            for (int c = 0; c < 3; ++c) color[c] = hot[c] * red + REDSHIFT_TINT[c] * (1 - red);
+            const float sig = static_cast<float>((0.012 + 0.006 * std::clamp((rad - h) / (p.r0 - h), 0.0, 1.0)) * scale_);
+            float px, py;
+            const bool hidden = Point(static_cast<float>(rad), static_cast<float>(phi), static_cast<float>(amp), sig,
+                                      color, 0.75f, 0, px, py);
+            if (k == 0 && !hidden) Splat(px, py, sig * 3.5f, static_cast<float>(amp * 0.2), color);   // 머리 주변 번짐
+        }
+        keep.push_back(std::move(p));
+    }
+    particles_ = std::move(keep);
+}
+
+double HoleEffects::DrawSpots(double now, const Rgb& tint) {
+    double glow = 0;
+    std::vector<Spot> keep;
+    const float sig = static_cast<float>(0.018 * scale_);
+    for (const auto& s : spots_) {
+        const double age = now - s.start;
+        if (age < 0) {
+            keep.push_back(s);
+            continue;
+        }
+        if (age > s.dur) continue;
+        keep.push_back(s);
+        const double env = Smooth(age / 0.8) * std::min(1.0, (s.dur - age) / 2.0) * s.bright;
+        double fall = 1, dop0 = 0;
+        for (int k = 0; k < SPOT_TRAIL; ++k, fall *= 0.9) {
+            const double phi = s.phi0 + 2 * kPi * age / s.period - k * SPOT_ARC;
+            const double dop = Doppler(phi, 0.55);   // 다가올 때 밝고, 멀어질 때 어두움
+            if (k == 0) dop0 = dop;
+            const double amp = env * 2.0 * dop * fall;
+            // 다가오는 쪽은 푸르게(청색편이), 멀어지는 쪽은 붉게(적색편이)
+            const double shift = std::clamp(-std::cos(phi), -1.0, 1.0);
+            constexpr float kShift[3] = {-0.25f, 0.0f, 0.3f};
+            Rgb color;
+            for (int c = 0; c < 3; ++c) {
+                color[c] = std::clamp(tint[c] * 0.45f + 0.55f + static_cast<float>(shift) * kShift[c], 0.05f, 1.2f);
+            }
+            float px, py;
+            const bool hidden = Point(static_cast<float>(s.r), static_cast<float>(phi), static_cast<float>(amp), sig,
+                                      color, 1.3f, 0.9f, px, py);
+            if (k == 0 && !hidden) Splat(px, py, sig * 4.0f, static_cast<float>(amp * 0.3), color);
+        }
+        glow += env * dop0;
+    }
+    spots_ = std::move(keep);
+    return glow;
+}
+
+}  // namespace bh

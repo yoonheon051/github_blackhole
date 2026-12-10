@@ -1,0 +1,60 @@
+// 셰이더끼리 같이 쓰는 것
+
+struct VSOut {
+    float4 pos : SV_Position;
+    float2 uv  : TEXCOORD0;   // 뷰포트 안에서 (0,0) 왼쪽 위 ~ (1,1) 오른쪽 아래
+};
+
+static const float PI = 3.14159265;
+
+// 블랙홀 한 개를 그릴 때 값 (C++ 의 HoleConstants 와 순서·크기가 같아야 함, 16바이트 단위)
+cbuffer HoleCB : register(b0) {
+    float  gTau0;         // 원반 무늬 0번 장의 섞기 위치 (0~1). 1번 장은 +0.5
+    float  gColorRot;     // 원반 색이 돈 각도 (tw·0.5, 2π 로 나눈 나머지)
+    float  gDim;          // 밝기 배율 (식으면 어두워짐)
+    uint   gCount;        // 팔레트 색 수
+    int2   gOrigin;       // 블랙홀 정사각형 왼쪽 위 (그림판 좌표)
+    uint   gSize;         // 정사각형 한 변
+    uint   gBlackBg;      // 1 이면 배경 대신 검정 (비교용 스냅숏)
+    float4 gPalette[8];   // 언어 색 rgb + 비중 a (비중 합 1)
+    float4 gFxGlow;       // 플레어 때 빛 고리 둘레가 밝아지는 빛 rgb (0 이면 없음), a: 그림 크기 비율
+};
+
+// 우주 배경 위 '블랙홀 주변 은은한 빛' (C++ 의 BackgroundConstants 와 같아야 함)
+// 언어 색이 바뀌어도 배경 그림을 다시 만들지 않게, 빛은 여기서 계산해서 더함 (render.py make_space_background 의 glow)
+cbuffer BackgroundCB : register(b1) {
+    float4 gTint;         // 빛 색 rgb (팔레트를 섞은 한 가지 색)
+    uint   gSpotCount;    // 블랙홀 수
+    uint3  gBgPad;
+    float4 gSpots[8];     // 중심 x, y (그림판 좌표), 1/(그림자 반지름×3.2), -
+};
+
+Texture2D<float4> gBackground : register(t4);   // 빛을 뺀 우주 배경 (그림판 전체, 8비트)
+
+float SpotGlow(float2 p) {
+    float g = 0;
+    for (uint k = 0; k < gSpotCount; ++k) {
+        float dm = length(p - gSpots[k].xy) * gSpots[k].z;
+        g = max(g, exp(-dm * dm) * 0.11);
+    }
+    return g;
+}
+
+// 그림판 픽셀 하나의 배경색 (빛 빼고, 밖이면 검정)
+float3 SpaceRaw(int2 o, uint2 dims) {
+    if (o.x < 0 || o.y < 0 || o.x >= (int)dims.x || o.y >= (int)dims.y) return 0;
+    return gBackground.Load(int3(o, 0)).rgb;
+}
+
+uint2 SpaceSize() {
+    uint cw, ch;
+    gBackground.GetDimensions(cw, ch);
+    return uint2(cw, ch);
+}
+
+// 그림판 픽셀 하나의 배경색 (빛 포함)
+float3 SpaceAt(int2 o) {
+    uint2 dims = SpaceSize();
+    if (o.x < 0 || o.y < 0 || o.x >= (int)dims.x || o.y >= (int)dims.y) return 0;
+    return saturate(SpaceRaw(o, dims) + SpotGlow(float2(o)) * gTint.rgb);
+}
