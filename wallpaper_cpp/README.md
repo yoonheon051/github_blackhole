@@ -31,6 +31,17 @@ cmake --build --preset release
 
 깃허브 값은 [gh CLI](https://cli.github.com/) 로그인(`gh auth login`)을 씀 → 아래 '깃허브 확인'. gh 가 없거나 로그인이 안 돼 있으면 지난번 값(`state.json`)으로 고정해서 그냥 돈다.
 
+### 로그인할 때 자동으로 켜기
+
+```powershell
+.\wallpaper_cpp\tools\set_startup.ps1           # C++ 판으로 (exe 를 %LOCALAPPDATA%\Programs\github_blackhole 에 복사하고 시작 프로그램 등록)
+.\wallpaper_cpp\tools\set_startup.ps1 -Python   # Python 판으로 되돌림
+.\wallpaper_cpp\tools\set_startup.ps1 -Off      # 자동 실행 끔
+```
+
+시작 폴더의 `블랙홀 배경화면.lnk` 하나만 바꾸므로 두 판이 같이 켜지지 않는다.
+exe 는 `wallpaper_cpp\bin\blackhole.exe`(빌드 결과를 복사해 둔 것, git 에는 안 올림) → 없으면 빌드 폴더의 것을 복사한다. 새로 빌드한 뒤 바꾸려면 배경화면을 끄고 다시 돌린다.
+
 Python 판(`run_blackhole.bat`)과 **동시에 켜지 말 것**. 둘 다 같은 바탕화면 창에 붙고, 끄는 단축키(Ctrl+Alt+Q)도 겹친다.
 
 | 옵션 | 설명 |
@@ -212,5 +223,4 @@ tools/gen_disk_noise.py        원반 무늬 노이즈 헤더 만들기
 
 ## 남은 것
 
-- 자동 실행(로그인할 때 켜기)·설치는 아직 없음. 지금은 exe 를 직접 켬
 - `tests/` 의 비교 시험은 Python 판(`render.py`·`effects.py`·`triggers.py`)이 있어야 돎. exe 자체는 Python 이 필요 없음
