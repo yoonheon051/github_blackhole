@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Black Hole Wallpaper</string>
+    <string name="wallpaper_description">A black hole that grows with your last 7 days of GitHub contributions and glows in your languages\' colors</string>
+    <string name="settings_intro">Reads the status.json that your repository\'s Actions publishes every 6 hours. No token needed.</string>
+    <string name="label_login">GitHub username (the account that forked github_blackhole)</string>
+    <string name="button_refresh">Fetch now</string>
+    <string name="label_quality">Quality (lower saves battery)</string>
+    <string name="quality_light">Light</string>
+    <string name="quality_normal">Normal</string>
+    <string name="quality_sharp">Sharp</string>
+    <string name="label_smooth">Smooth (30 fps, 20 when off)</string>
+    <string name="label_effects">Commit / merge / release light effects</string>
+    <string name="label_position">Black hole height</string>
+    <string name="button_apply">Set as wallpaper</string>
+    <string name="status_fetching">Fetching…</string>
+    <string name="status_none">Nothing fetched yet</string>
+    <string name="status_line">Languages %1$s · last 7 days %2$d · streak %3$d days · as of %4$s</string>
+</resources>

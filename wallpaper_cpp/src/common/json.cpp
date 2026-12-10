@@ -1,6 +1,8 @@
 #include "common/json.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <cstdlib>
 
@@ -157,6 +159,7 @@ std::optional<Value> Parse(const std::string& text) {
     return v;
 }
 
+#ifdef _WIN32
 std::optional<Value> ParseFile(const std::wstring& path) {
     HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -173,5 +176,6 @@ std::optional<Value> ParseFile(const std::wstring& path) {
     if (text.empty()) return std::nullopt;
     return Parse(text);
 }
+#endif
 
 }  // namespace bh::json

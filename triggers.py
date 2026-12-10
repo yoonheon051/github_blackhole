@@ -202,8 +202,8 @@ def streak_to_spin(streak):
 
 
 _CALENDAR_QUERY = """
-query($from: DateTime!, $to: DateTime!) {
-  viewer {
+query($from: DateTime!, $to: DateTime!%s) {
+  %s {
     contributionsCollection(from: $from, to: $to) {
       contributionCalendar { weeks { contributionDays { date contributionCount } } }
     }
@@ -211,13 +211,19 @@ query($from: DateTime!, $to: DateTime!) {
 }"""
 
 
-def github_calendar(days=365):
-    """최근 days 일의 날짜별 contribution 수 [(date, count)] (오래된 날부터)"""
+def github_calendar(days=365, login=None):
+    """최근 days 일의 날짜별 contribution 수 [(date, count)] (오래된 날부터). login 이 없으면 로그인한 본인"""
     now = dt.datetime.now(dt.timezone.utc)
     iso = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")
-    d = _gh("api", "graphql", "-f", f"query={_CALENDAR_QUERY}",
-            "-f", f"from={iso(now - dt.timedelta(days=days))}", "-f", f"to={iso(now)}")
-    cal = d["data"]["viewer"]["contributionsCollection"]["contributionCalendar"]
+    if login:
+        q = _CALENDAR_QUERY % (", $login: String!", "user(login: $login)")
+        extra = ["-f", f"login={login}"]
+    else:
+        q = _CALENDAR_QUERY % ("", "viewer")
+        extra = []
+    d = _gh("api", "graphql", "-f", f"query={q}",
+            "-f", f"from={iso(now - dt.timedelta(days=days))}", "-f", f"to={iso(now)}", *extra)
+    cal = d["data"]["user" if login else "viewer"]["contributionsCollection"]["contributionCalendar"]
     out = [(dt.date.fromisoformat(day["date"]), day["contributionCount"])
            for w in cal["weeks"] for day in w["contributionDays"]]
     return sorted(out)

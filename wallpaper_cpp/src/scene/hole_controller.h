@@ -5,7 +5,7 @@
 //   - 열기: 오래 쉬면 식음 (4초). 0.02 단위로만 바뀜
 //   - 크기·자전: 새 그림을 굽는 건 무거우니, 조금씩(0.03, 0.05) 여러 번 나눠서 워커 스레드에 맡김
 #include "scene/palette.h"
-#include "scene/state_source.h"
+#include "scene/github_state.h"
 
 namespace bh {
 

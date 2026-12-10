@@ -80,13 +80,22 @@ def main():
         pw, ph = (int(x) for x in a.phone_size.lower().split("x"))
         make_phone(os.path.join(out_dir, "phone"), pw, ph, tint, scale, langs, contrib)
 
-    # 프로필·위젯 앱에서 쓸 수 있게 현재 값도 같이 저장
+    # 프로필·Android 라이브 배경화면에서 쓸 수 있게 현재 값도 같이 저장
+    #   streak·idle_h·today 는 잔디 달력에서 (못 받으면 빠짐. 앱은 없는 값을 기본값으로 씀)
+    status = {"languages": {k: round(v, 3) for k, v in langs.items()},
+              "languages_text": tg.describe_langs(langs) if langs else "",
+              "contributions_7d": contrib, "scale": round(scale, 3),
+              "updated_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    if a.contrib is None:
+        try:
+            cal = tg.github_calendar(days=60, login=a.login)
+            streak, idle_h = tg.streak_and_idle(cal, today=cal[-1][0] if cal else None)
+            status.update(streak=streak, idle_h=round(idle_h, 2),
+                          today=cal[-1][1] if cal else 0, date=cal[-1][0].isoformat() if cal else "")
+        except Exception as e:  # noqa: BLE001
+            print(f"잔디 달력 확인 실패 (streak·idle 빠짐): {e}", file=sys.stderr)
     with open(os.path.join(out_dir, "status.json"), "w", encoding="utf-8") as f:
-        json.dump({"languages": {k: round(v, 3) for k, v in langs.items()},
-                   "languages_text": tg.describe_langs(langs) if langs else "",
-                   "contributions_7d": contrib, "scale": round(scale, 3),
-                   "updated_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},
-                  f, ensure_ascii=False)
+        json.dump(status, f, ensure_ascii=False)
 
 
 def caption(img, lines):
