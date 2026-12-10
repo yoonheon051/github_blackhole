@@ -74,6 +74,8 @@ exe 는 `wallpaper_cpp\bin\blackhole.exe`(릴리스에서 받았거나 빌드 �
 ```
 
 - `github/triggers.*` 가 `triggers.py` 의 `Triggers`·`RepoWatcher` 를 그대로 옮긴 것 (주기, 언어 점수·고르기, 스트릭·쉰 시간 계산, 사건 판단 모두 같음)
+  - 색: 최근 7일 동안 내가 남긴 contribution(커밋·이슈·PR·리뷰)을 저장소 주 언어별로 하나씩 셈. 언어를 알 수 있는 게 없으면 30일.
+    질의와 점수 계산은 `github/contrib_languages.*` (플랫폼과 무관, 리눅스 판도 같이 씀)
 - `net/github_client.*`: Python 판은 깃허브를 부를 때마다 `gh.exe` 를 새로 켰지만(1분마다 여러 번), 여기서는 WinHTTP 로 api.github.com 을 직접 부르고 연결을 다시 씀.
   `gh` 는 켤 때 로그인 토큰을 받으려고 한 번만 켬 (`gh auth token`, 환경 변수 `GH_TOKEN`·`GITHUB_TOKEN` 이 있으면 그것). 토큰은 메모리에만 두고 기록·파일에 남기지 않음. 토큰이 거절되면(401) 다음 확인 때 다시 받음
 - 깃허브 확인이 실패해도 블랙홀은 지금 값으로 계속 돎. 실패·회복은 기록에 한 줄씩
@@ -222,6 +224,7 @@ src/
 ├─ common/json.*               작은 JSON 읽기 (state.json, 깃허브 응답)
 ├─ net/github_client.*         깃허브 API (WinHTTP, gh 로그인 토큰)
 ├─ github/triggers.*           깃허브 확인·사건 감시 워커 (triggers.py)
+├─ github/contrib_languages.*  색: 최근 contribution 의 저장소 언어 점수 (리눅스 판과 같이 씀)
 ├─ platform/
 │  ├─ desktop_host.*           WorkerW 찾기, 모니터, 가림 감지, 배경 복원 (예전 blackhole.py 에서 옮김)
 │  ├─ wallpaper_window.*       그릴 창 (바탕화면 자식 / 보통 창)

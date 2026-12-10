@@ -35,6 +35,7 @@ add_library(bh_core STATIC
     ${BH_SRC}/scene/hole_controller.cpp
     ${BH_SRC}/scene/state_source.cpp
     ${BH_SRC}/common/json.cpp
+    ${BH_SRC}/github/contrib_languages.cpp
     ${BH_SRC}/gles/gles_renderer.cpp
     ${BH_SRC}/gles/live_scene.cpp
 )

@@ -63,6 +63,7 @@ add_executable(blackhole_wallpaper WIN32
     src/scene/hole_controller.cpp
     src/scene/effects.cpp
     src/net/github_client.cpp
+    src/github/contrib_languages.cpp
     src/github/triggers.cpp
     src/app.manifest
 )

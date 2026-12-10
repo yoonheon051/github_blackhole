@@ -1,7 +1,7 @@
 """블랙홀 모양을 바꾸는 트리거
 
-- 색: 깃허브에서 최근 작업한 저장소들의 주 언어 (최근일수록 가중치 큼) → 언어별 비중대로 깃허브 색을 섞음
-  (언어마다 비중만큼 원반 둘레를 맡아서 같이 돌고, 경계에서 섞임)
+- 색: 최근 7일 동안 내가 한 contribution(커밋·이슈·PR·리뷰)이 있는 저장소들의 주 언어 → 언어별 비중대로 깃허브 색을 섞음
+  (크기와 같은 기간·기준. 언어마다 비중만큼 원반 둘레를 맡아서 같이 돌고, 경계에서 섞임)
 - 크기: 최근 7일 동안의 깃허브 contribution 수 → 많을수록 강착원반(블랙홀)이 커지고, 쉬면 다시 작아짐
 - 사건(배경화면만): 커밋을 푸시하면 가스 덩어리가 감겨 들어 사라지고, PR 머지·릴리스면 핫스팟 플레어가 돎
 - 열기·회전: 오래 쉬면 원반이 식어서 붉고 어두워지고, 연속으로 작업한 날(스트릭)이 길수록 빨리 돎
@@ -32,7 +32,7 @@ CONTRIB_DAYS = 7              # contribution 을 셀 기간 (일)
 CONTRIB_FULL = 70             # 이 수에 닿으면 최대 크기 (하루 10개 꼴)
 MIN_SCALE, MAX_SCALE = 0.55, 1.0
 GITHUB_POLL_S = 15 * 60       # 깃허브 확인 주기 (초)
-GITHUB_DAYS = 14              # 언어 계산: 이 기간 안에 푸시한 저장소만 봄
+LANG_FALLBACK_DAYS = 30       # 색: 최근 CONTRIB_DAYS 일에 언어를 알 수 있는 contribution 이 없으면 이 기간으로 봄
 MIX_TOP = 3                   # 색을 섞을 때 비중 큰 언어 몇 개까지 쓸지
 MIX_MIN_SHARE = 0.12          # 이보다 비중이 작은 언어는 섞지 않음 (색이 탁해지지 않게)
 WATCH_POLL_S = 60             # 새 커밋·PR 머지·릴리스 확인 주기 (초)
@@ -174,20 +174,59 @@ def github_contributions(login=None, days=CONTRIB_DAYS):
     return node["contributionsCollection"]["contributionCalendar"]["totalContributions"]
 
 
-def github_languages(login=None):
-    """최근 푸시한 저장소들의 주 언어별 비중 {언어: 0~1} (gh CLI 로그인 필요)"""
-    path = f"users/{login}/repos?sort=pushed&per_page=20" if login else "user/repos?sort=pushed&per_page=20"
-    now = dt.datetime.now(dt.timezone.utc)
+# 저장소별로 센 contribution 종류. 응답도 이 순서로 읽음 (C++ 판 github/contrib_languages.cpp 와 같은 순서)
+_LANG_KINDS = ("commitContributionsByRepository", "issueContributionsByRepository",
+               "pullRequestContributionsByRepository", "pullRequestReviewContributionsByRepository")
+_LANG_QUERY = """
+query($from: DateTime!, $to: DateTime!%s) {
+  %s {
+    contributionsCollection(from: $from, to: $to) {
+      commitContributionsByRepository { repository { primaryLanguage { name } } contributions { totalCount } }
+      issueContributionsByRepository { repository { primaryLanguage { name } } contributions { totalCount } }
+      pullRequestContributionsByRepository { repository { primaryLanguage { name } } contributions { totalCount } }
+      pullRequestReviewContributionsByRepository { repository { primaryLanguage { name } } contributions { totalCount } }
+    }
+  }
+}"""
+
+
+def contribution_language_scores(collection):
+    """contributionsCollection 응답 → {저장소 주 언어: contribution 수}
+    커밋 하나, 이슈 하나, PR 하나, 리뷰 하나를 똑같이 1로 셈 (커밋은 totalCount 가 커밋 수).
+    주 언어가 없는 저장소(문서뿐인 저장소 등)는 뺌"""
     score = {}
-    for repo in _gh("api", path):
-        lang, pushed = repo.get("language"), repo.get("pushed_at")
-        if not lang or not pushed:
-            continue
-        age = (now - dt.datetime.fromisoformat(pushed.replace("Z", "+00:00"))).total_seconds() / 86400
-        if age > GITHUB_DAYS:
-            continue
-        score[lang] = score.get(lang, 0) + math.exp(-age / 3)   # 최근일수록 큰 가중치
-    return pick_shares(score)
+    for kind in _LANG_KINDS:
+        for item in collection.get(kind) or []:
+            lang = ((item.get("repository") or {}).get("primaryLanguage") or {}).get("name")
+            n = (item.get("contributions") or {}).get("totalCount") or 0
+            if lang and n > 0:
+                score[lang] = score.get(lang, 0) + n
+    return score
+
+
+def _language_collection(login, days):
+    now = dt.datetime.now(dt.timezone.utc)
+    iso = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")
+    if login:
+        q = _LANG_QUERY % (", $login: String!", "user(login: $login)")
+        extra = ["-f", f"login={login}"]
+    else:
+        q = _LANG_QUERY % ("", "viewer")
+        extra = []
+    d = _gh("api", "graphql", "-f", f"query={q}",
+            "-f", f"from={iso(now - dt.timedelta(days=days))}", "-f", f"to={iso(now)}", *extra)
+    return d["data"]["user" if login else "viewer"]["contributionsCollection"]
+
+
+def github_languages(login=None):
+    """최근 CONTRIB_DAYS 일 동안 내가 한 contribution 의 저장소 주 언어별 비중 {언어: 0~1} (gh CLI 로그인 필요)
+    크기와 같은 기간·기준이라 팀원만 푸시한 저장소는 안 들어감. 그 기간에 언어를 알 수 있는 contribution 이 없으면
+    LANG_FALLBACK_DAYS 일로 보고, 그래도 없으면 {} (Triggers 는 원래 색을 그대로 두고, 한 번 그리는 쪽은 기본색)"""
+    for days in (CONTRIB_DAYS, LANG_FALLBACK_DAYS):
+        shares = pick_shares(contribution_language_scores(_language_collection(login, days)))
+        if shares:
+            return shares
+    return {}
 
 
 def idle_to_heat(idle_h):

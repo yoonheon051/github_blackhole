@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <memory>
@@ -12,6 +11,7 @@
 #include <set>
 
 #include "common/json.h"
+#include "github/contrib_languages.h"
 #include "scene/palette.h"
 #include "scene/state_source.h"
 
@@ -20,7 +20,7 @@ namespace {
 
 // triggers.py 설정값
 constexpr int CONTRIB_DAYS = 7;
-constexpr double GITHUB_DAYS = 14;
+constexpr int LANG_FALLBACK_DAYS = 30;
 constexpr size_t MIX_TOP = 3;
 constexpr double MIX_MIN_SHARE = 0.12;
 constexpr float COOL_FULL_H = 24 * 7;
@@ -140,22 +140,17 @@ void FromGh(Values& v, const Overrides& fixed) {
         else std::fprintf(stderr, "contribution 확인 실패\n");
     }
     if (!fixed.lang) {
-        const auto repos = GhJson({"user/repos?sort=pushed&per_page=20"});
-        if (repos && repos->type == json::Value::Type::Array) {
-            std::vector<std::pair<std::string, double>> score;
-            for (const auto& r : repos->arr) {
-                const std::string lang = r.Str("language");
-                const auto pushed = ParseIsoUtc(r.Str("pushed_at"));
-                if (lang.empty() || !pushed) continue;
-                const double age = (now - *pushed) / 86400.0;
-                if (age > GITHUB_DAYS) continue;
-                auto it = std::find_if(score.begin(), score.end(), [&](const auto& kv) { return kv.first == lang; });
-                if (it == score.end()) score.emplace_back(lang, std::exp(-age / 3));
-                else it->second += std::exp(-age / 3);
+        // 최근 7일 동안 내가 한 contribution 의 저장소 주 언어별 비중. 언어를 알 수 있는 게 없으면 30일로 봄
+        for (const int days : {CONTRIB_DAYS, LANG_FALLBACK_DAYS}) {
+            const auto d = GhJson({"graphql", "-f", std::string("query=") + kContribLanguagesQuery, "-f",
+                                   "from=" + IsoUtc(now - days * 86400.0), "-f", "to=" + IsoUtc(now)});
+            const json::Value* c = d ? Path(&*d, {"data", "viewer", "contributionsCollection"}) : nullptr;
+            if (!c || c->type != json::Value::Type::Object) {
+                std::fprintf(stderr, "언어 확인 실패\n");
+                break;
             }
-            s.langs = PickShares(score);
-        } else {
-            std::fprintf(stderr, "언어 확인 실패\n");
+            s.langs = PickShares(ContributionLanguageScores(*c));
+            if (!s.langs.empty()) break;
         }
     }
     if (!(fixed.streak && fixed.idleH && fixed.today)) {

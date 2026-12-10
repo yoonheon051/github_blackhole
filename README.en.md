@@ -17,7 +17,7 @@ GitHub profile · Windows live wallpaper · Android wallpaper/widget, all from o
 
 ## Features
 
-- **Languages blend**: Languages from your recently pushed repos are mixed by share. Instead of averaging into a muddy color, each language owns a slice of the disk and they swirl together, blending at the edges.
+- **Languages blend**: Languages of the repos you contributed to in the last 7 days (commits, PRs, reviews, issues) are mixed by share. Instead of averaging into a muddy color, each language owns a slice of the disk and they swirl together, blending at the edges.
 - **It shrinks when you rest**: Size is based on the **last 7 days** of contributions, not lifetime totals. Busy week, big hole. Quiet week, it shrinks back.
 - **It reacts to your GitHub activity** (PC wallpaper): push commits and gas spirals in and fades out at the horizon; merge a PR or publish a release and a hot spot flares as it orbits the inner disk. Rest for days and the disk cools to a dim red; keep a streak going and it spins faster, and the hole itself starts spinning (its shadow flattens on one side, like a Kerr black hole). Today's contributions drift in as small specks of light, and background stars bend around the hole.
 - **Seamless loop**: The spinning disk loops without a visible seam.
@@ -61,7 +61,7 @@ That's it.
 
 ## How it works
 
-**Color.** The 20 most recently pushed repos are fetched. Repos pushed within the last 14 days score their primary language with `exp(-days_ago / 3)`. Up to 3 top languages with at least a 12% share are kept, and their [GitHub linguist colors](https://github.com/github-linguist/linguist) are mixed on the disk. Unknown languages fall back to orange.
+**Color.** Same window as the size: your contributions from the last 7 days (commits, PRs, reviews, issues) are counted per repo via GraphQL `contributionsCollection`, one point each, and added to that repo's primary language. Repos only your teammates pushed to don't count, and commits follow the contribution graph rules (your commits on the default branch). If the last 7 days have no contributions in repos with a language, the window widens to 30 days. Up to 3 top languages with at least a 12% share are kept, and their [GitHub linguist colors](https://github.com/github-linguist/linguist) are mixed on the disk. Unknown languages fall back to orange.
 
 **Size.** Contributions from the last 7 days are fetched via the GraphQL contribution calendar (same count as your contribution graph). 0 → smallest (0.55), 70+ (about 10/day) → largest (1.0), on a log curve so the first few contributions matter most.
 
