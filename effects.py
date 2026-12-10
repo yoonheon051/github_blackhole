@@ -289,7 +289,6 @@ class HoleEffects:
         self.particles = keep
 
     def _draw_spots(self, now, scale, tint):
-        h = HORIZON
         unit = scale * self.c / 2
         keep = []
         glow = 0.0

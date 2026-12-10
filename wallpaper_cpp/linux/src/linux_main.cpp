@@ -119,8 +119,6 @@ public:
         std::snprintf(buf, sizeof(buf), "크기 %.2f, 자전 %.3f, 열기 %.2f, %s", scale_, kerr_, heat_, egl_.Renderer().c_str());
         return buf;
     }
-    float scale() const { return scale_; }
-    float heat() const { return heat_; }
 
 private:
     EglOffscreen egl_;
