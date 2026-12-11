@@ -185,10 +185,10 @@ python wallpaper_cpp\tests\compare_python.py --out $env:TEMP\bh_cmp --lang "Type
   (가운데 한 번만 계산). 같은 느린 상태에서 252% → 135%, 빛 계산을 아예 빼도 116% 라서 빛이 더하는 몫은 약 20%포인트.
   위 표의 55% 는 3단계 때(PC 가 빠른 상태) 값
 
-## OpenGL ES 3.0 판 (Android·리눅스가 같이 씀)
+## OpenGL ES 3.0 판 (리눅스·프로필 GIF)
 
 `src/gles/` 는 D3D11 렌더러와 HLSL 셰이더를 GLES 3.0 / GLSL ES 3.00 으로 옮긴 것. 물리(`src/physics`)·장면(`src/scene`)은 그대로 씀.
-[Android 라이브 배경화면](../android/)이 이걸 NDK 로 빌드하고, `linux/` 는 같은 렌더러를 EGL(화면 없이)로 돌림
+`linux/` 가 이 렌더러를 EGL(화면 없이)로 돌림
 (`blackhole_linux`: GNOME 정지 배경·Hanabi 영상, `blackhole_profile_frames`: 프로필 GIF 프레임(`tools/make_profile.py`가 씀), `blackhole_gles_snapshot`: Python 판과 비교용).
 
 - `gles_renderer.*`: 배경 → 블랙홀 → 효과 빛 점을 매 프레임 그림판 전체에 그림. GL 은 왼쪽 아래가 원점이라 셰이더가 `uCanvasH` 로 뒤집어서 D3D 판과 같은 좌표로 계산
@@ -245,15 +245,15 @@ src/
 │  ├─ gpu.*                    D3D11 장치(내장 GPU 우선 → WARP), 스왑체인, Present1, 오프스크린
 │  ├─ renderer.*               굽기 결과 업로드, 배경·블랙홀 그리기, 바뀐 곳 계산
 │  └─ shaders/                 fullscreen / background / hole / fx(사건 효과 빛 점) (HLSL)
-├─ gles/                       OpenGL ES 3.0 판 (Android·리눅스)
+├─ gles/                       OpenGL ES 3.0 판 (리눅스·프로필 GIF)
 │  ├─ gles_renderer.*          renderer.* 를 GLES 로
 │  ├─ live_scene.*             상태 → 부드럽게 → 다시 굽기 → 효과 → 그리기
 │  └─ shaders/                 hlsl 을 GLSL ES 3.00 으로
 └─ scene/
-   ├─ github_state.h           깃허브 상태 구조체 (Windows·리눅스·Android 공용)
+   ├─ github_state.h           깃허브 상태 구조체 (Windows·리눅스 공용)
    ├─ palette.*                언어 색·크기·열기·회전 (triggers.py 에서 옮김), state.json 읽기
    ├─ background.*             우주 배경 (render.py make_space_background, 언어 색 빛은 셰이더)
-   ├─ state_source.*           상태 JSON 읽기 (state.json, Android 는 문자열로)
+   ├─ state_source.*           상태 JSON 읽기 (state.json 파일·JSON 문자열)
    ├─ hole_controller.*        목표로 부드럽게 바꾸기, 다시 구울 값 정하기 (blackhole.py HoleController)
    ├─ effects.*                사건 효과 → 빛 점 목록 (effects.py HoleEffects)
    └─ quality.*                품질 단계

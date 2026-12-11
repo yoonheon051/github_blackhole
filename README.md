@@ -5,7 +5,7 @@
 **내 깃허브 활동으로 자라는 블랙홀**
 
 최근에 쓴 언어들이 강착원반의 색이 되고, 최근 7일 contribution만큼 블랙홀이 커진다.<br>
-깃허브 프로필 · Windows 움직이는 배경화면 · Android 배경화면/위젯을 한 저장소에서.
+깃허브 프로필 꾸미기와 PC 움직이는 배경화면 꾸미기를 한 저장소에서.
 
 [English](README.en.md) · [내 블랙홀 만들기](#내-블랙홀-만들기-3단계) · [자세한 설명](#1-개요)
 
@@ -21,7 +21,7 @@
 - **쉬면 다시 작아진다**: 크기는 누적이 아니라 **최근 7일** contribution 기준이다. 바쁜 주에는 커지고, 쉬면 줄어든다.
 - **깃허브 활동에 반응한다** (PC 배경화면): 커밋을 푸시하면 빛이 감겨 들어 사라지고, PR 머지·릴리스면 원반 안쪽에 핫스팟 플레어가 돈다. 오래 쉬면 원반이 식어서 붉어지고, 연속으로 작업한 날이 길수록 빨리 돈다.
 - **끊김 없이 도는 GIF**: 강착원반이 도는 모습이 이음매 없이 반복된다.
-- **어디서나 같은 블랙홀**: 프로필 GIF, Windows 움직이는 배경화면(아이콘 뒤), Android 배경화면·잠금화면·위젯이 같은 기준으로 그려진다.
+- **프로필과 PC가 같은 블랙홀**: 프로필 GIF와 PC 움직이는 배경화면(Windows 아이콘 뒤, 리눅스 GNOME)이 같은 기준으로 그려진다.
 - **PC를 무겁게 하지 않는다**: Windows 배경화면은 C++/Direct3D 11로 내장 GPU에서 그린다. **Python 없이 exe 하나(약 800KB), CPU는 한 코어의 2~3%**.
 - **설치 없이 Fork만으로**: GitHub Actions가 알아서 그리고 갱신한다. 서버도, 토큰도 필요 없다.
 
@@ -55,7 +55,7 @@
    <img src="https://raw.githubusercontent.com/<아이디>/github_blackhole/output/blackhole.gif" width="100%" alt="github blackhole">
    ```
 
-끝. 비공개 저장소·비공개 contribution까지 반영하고 싶으면 [4장](#4-깃허브-프로필에-달기-깃꾸)의 토큰 설정을, 폰 배경화면은 [5장](#5-폰-배경화면위젯-android), PC 배경화면은 [7장](#7-설치와-실행)(리눅스는 [7.1](#71-리눅스-우분투-2404-gnome))을 보면 된다.
+끝. 비공개 저장소·비공개 contribution까지 반영하고 싶으면 [4장](#4-깃허브-프로필에-달기-깃꾸)의 토큰 설정을, PC 배경화면은 [6장](#6-설치와-실행)(리눅스는 [6.1](#61-리눅스-우분투-2404-gnome))을 보면 된다.
 
 ---
 
@@ -63,7 +63,7 @@
 
 | 항목 | 내용 |
 | --- | --- |
-| 형태 | 깃허브 프로필 GIF, Windows 움직이는 배경화면(바탕화면 아이콘 뒤), Android 배경화면·위젯 이미지 |
+| 형태 | 깃허브 프로필 GIF, PC 움직이는 배경화면(Windows 바탕화면 아이콘 뒤, 리눅스 GNOME) |
 | 모양 | NASA 블랙홀 시각화를 따라 그린 블랙홀. 빛이 블랙홀 옆을 휘어 가는 길을 실제로 계산해서, 원반 뒤쪽이 검은 원 위로 솟고 아랫면이 검은 원 아래 고리로 보인다 |
 | 색 트리거 | 최근 7일 동안 내가 contribution을 남긴 저장소들의 주 언어 (여러 언어면 비중대로 섞음) |
 | 크기 트리거 | 최근 7일 동안의 깃허브 contribution 수 |
@@ -201,96 +201,29 @@ python tools/make_profile.py --lang Python:3,Kotlin:2 --contrib 40 --out dist/bl
 | `--lang`, `--contrib` | - | 깃허브 조회 대신 값을 직접 지정. 언어는 `Kotlin` 또는 `Python:3,Kotlin:2`처럼 비중과 함께 |
 | `--width`, `--height` | 840, 300 | GIF 크기 |
 | `--fps`, `--seconds` | 12, 5 | 프레임 수, 반복 길이 |
-| `--phone-size` | 1080x2400 | 폰 배경화면 크기. 폰 해상도에 맞추려면 워크플로에서 바꾼다 |
-| `--no-phone` | - | 폰 이미지는 만들지 않음 |
 | `--renderer` | auto | GIF 프레임을 그릴 판. `auto`: C++ 판(`build_linux/blackhole_profile_frames` 또는 환경 변수 `BLACKHOLE_PROFILE_FRAMES`)이 있으면 쓰고 없거나 실패하면 Python 판, `cpp`·`python`: 그 판만 |
 
-GIF 옆에 `status.json`(언어별 비중, 7일 contribution, 크기, 스트릭, 쉰 시간, 오늘 contribution, 갱신 시각)과 폰 이미지(`phone/`)도 같이 올라간다.
+GIF 옆에 `status.json`(언어별 비중, 7일 contribution, 크기, 스트릭, 쉰 시간, 오늘 contribution, 갱신 시각)도 같이 올라간다. 리눅스 배경화면이 `gh` 없이 돌 때 이 값을 쓴다.
 
-## 5. 폰 배경화면·위젯 (Android)
-
-워크플로가 GIF를 만들 때 폰용 이미지도 같이 만들어 `output` 브랜치의 `phone/` 폴더에 올린다. 주소가 항상 같아서 폰은 6시간마다 바뀌는 이미지를 받아 오기만 하면 된다. 아래 주소의 `<아이디>`를 내 아이디로 바꿔서 쓴다.
-
-| 파일 | 크기 | 주소 |
-| --- | --- | --- |
-| 배경화면·잠금화면 | 1080×2400 | `https://raw.githubusercontent.com/<아이디>/github_blackhole/output/phone/wallpaper.png` |
-| 위젯 (정사각형) | 800×800 | `https://raw.githubusercontent.com/<아이디>/github_blackhole/output/phone/widget.png` |
-| 위젯 (가로) | 1200×560 | `https://raw.githubusercontent.com/<아이디>/github_blackhole/output/phone/widget_wide.png` |
-| 현재 값 (JSON) | - | `https://raw.githubusercontent.com/<아이디>/github_blackhole/output/status.json` |
-
-- 배경화면은 잠금화면 시계를 피하려고 블랙홀을 화면 높이 60% 위치에 둔다.
-- 위젯 이미지에는 언어 비중과 7일 contribution 수가 적혀 있다.
-- 정지 이미지다. 움직이는 블랙홀은 [5.3 라이브 배경화면 앱](#53-움직이는-라이브-배경화면-앱-c)을 쓴다.
-
-<table>
-  <tr>
-    <td align="center"><img src="docs/phone_wallpaper.png" width="200"><br>배경화면</td>
-    <td align="center"><img src="docs/phone_widget.png" width="260"><br>위젯</td>
-  </tr>
-</table>
-
-### 5.1 배경화면·잠금화면 자동으로 바꾸기 (MacroDroid)
-
-[MacroDroid](https://play.google.com/store/apps/details?id=com.arlosoft.macrodroid)(무료, 매크로 5개까지)로 매크로를 하나 만든다.
-
-1. **트리거**: 날짜/시간 → 일정 간격(Regular Interval) → 6시간. 또는 날짜/시간 → 요일/시각(Day/Time)으로 매일 아침 한 번.
-2. **액션 1**: 연결 → HTTP 요청(HTTP Request)
-   - 방법 `GET`, URL은 위 배경화면 주소
-   - 응답 저장(Save response to file)을 켜고 `Download/blackhole.png`처럼 경로 지정
-3. **액션 2**: 기기 설정 → 배경화면 설정(Set Wallpaper)
-   - 이미지: 위에서 저장한 `blackhole.png`
-   - 대상: 홈 화면, 잠금화면, 또는 둘 다
-4. (선택) **제약 조건**: Wi-Fi 연결됨. 이미지가 300KB 정도라 모바일 데이터로 받아도 부담은 적다.
-
-Tasker를 쓴다면 `HTTP Request`(파일로 저장) → `Set Wallpaper` 순서로 같은 흐름을 만들면 된다.
-
-### 5.2 홈 화면 위젯 (KWGT)
-
-[KWGT](https://play.google.com/store/apps/details?id=org.kustom.widget)로 위젯을 만든다.
-
-1. 홈 화면에 KWGT 위젯(4×2 등)을 놓고 눌러서 편집기를 연다.
-2. **이미지** 항목을 추가하고, 비트맵(Bitmap) 옆 계산기 버튼을 눌러 수식으로 위젯 주소를 넣는다.
-   ```
-   https://raw.githubusercontent.com/<아이디>/github_blackhole/output/phone/widget_wide.png
-   ```
-   크기를 위젯에 맞추고 저장한다.
-3. 글씨를 직접 꾸미고 싶으면 글씨 없는 배경화면 이미지를 쓰고, **텍스트** 항목에 아래 수식으로 현재 값을 넣는다.
-   ```
-   $wg("https://raw.githubusercontent.com/<아이디>/github_blackhole/output/status.json", json, ".languages_text")$
-   $wg("https://raw.githubusercontent.com/<아이디>/github_blackhole/output/status.json", json, ".contributions_7d")$ contributions / 7d
-   ```
-
-KWGT는 웹 이미지·데이터를 자체 주기로 다시 받아 온다. 바로 갱신하려면 KWGT 설정에서 새로고침한다.
-
-### 5.3 움직이는 라이브 배경화면 앱 (C++)
-
-[`android/`](android/)는 홈 화면·잠금화면에서 **움직이는** 블랙홀을 그리는 라이브 배경화면 앱이다. Windows C++ 배경화면과 같은 물리·장면 코드(`wallpaper_cpp/src`)를 NDK로 빌드하고, 셰이더는 OpenGL ES 3.0으로 옮겼다.
-
-- 원반이 돌고, 크기·언어 색·자전·식음이 PC 배경화면과 같은 기준으로 바뀐다.
-- 30분마다 `status.json`을 받는다. contribution이 늘었으면 커밋 빛 효과가 난다. 토큰은 필요 없다.
-- 화면의 60% 해상도로 그려 늘려 붙이고, 숨겨지면 멈춘다. 절전 모드에서는 초당 15번, 효과 끔.
-
-빌드: Android Studio에서 `android/` 폴더를 열고 NDK 27.2·CMake 3.22.1을 설치한 뒤 실행. 앱에서 깃허브 아이디를 넣고 **배경화면으로 설정**을 누른다. 자세한 내용과 검증 결과는 [android/README.md](android/README.md).
-
-## 6. 파일 구성
+## 5. 파일 구성
 
 | 파일 | 역할 |
 | --- | --- |
 | `wallpaper_cpp/` | Windows 움직이는 배경화면 (C++ / Direct3D 11). 자세한 내용은 [wallpaper_cpp/README.md](wallpaper_cpp/README.md) |
 | `blackhole_linux.py` | 리눅스(GNOME) 배경화면. 정지 배경 또는 Hanabi용 반복 영상 |
-| `render.py` | 블랙홀·우주 배경 그리기 (numpy만 씀. 프로필 GIF·폰 이미지·리눅스 배경이 쓰고, C++ 판의 기준이 됨) |
+| `render.py` | 블랙홀·우주 배경 그리기 (numpy만 씀. 프로필 GIF·리눅스 배경이 쓰고, C++ 판의 기준이 됨) |
 | `triggers.py` | 깃허브 언어 → 색, 최근 7일 contribution → 크기, 새 커밋·PR 머지·릴리스 감지, 스트릭·쉰 시간 |
 | `effects.py` | 사건 효과 (감겨 드는 가스, 핫스팟 플레어). README 이미지와 C++ 판 비교 시험의 기준 |
-| `tools/make_profile.py` | 프로필용 움직이는 GIF, 폰 배경화면·위젯 이미지 생성 (GIF 프레임은 C++ 판 `blackhole_profile_frames`가 있으면 그것으로, 없으면 Python 판으로) |
+| `tools/make_profile.py` | 프로필용 움직이는 GIF와 `status.json` 생성 (GIF 프레임은 C++ 판 `blackhole_profile_frames`가 있으면 그것으로, 없으면 Python 판으로) |
 | `tools/make_previews.py` | README 미리보기 이미지 생성 |
 | `tools/make_event_previews.py` | README 사건 효과 이미지(`docs/gallery/events.png`) 생성 |
-| `.github/workflows/profile.yml` | 6시간마다 프로필 GIF와 폰 이미지를 다시 만들어 `output` 브랜치에 올림. GIF 프레임용 C++ 판을 먼저 빌드함 (실패하면 Python 판) |
+| `.github/workflows/profile.yml` | 6시간마다 프로필 GIF를 다시 만들어 `output` 브랜치에 올림. GIF 프레임용 C++ 판을 먼저 빌드함 (실패하면 Python 판) |
 | `.github/workflows/wallpaper_exe.yml` | `wallpaper_cpp/`가 바뀌면 `blackhole.exe`를 빌드해 [`wallpaper` 릴리스](../../releases/tag/wallpaper)에 올림 |
-| `.github/workflows/ci.yml` | PR마다 리눅스·Windows·Android 빌드, C++ 판이 Python 판과 같은 값을 내는지 수치 비교(`wallpaper_cpp/tests/check_parity.py`), Android 엔진 시험 |
+| `.github/workflows/ci.yml` | PR마다 리눅스·Windows 빌드, C++ 판이 Python 판과 같은 값을 내는지 수치 비교(`wallpaper_cpp/tests/check_parity.py`) |
 | `requirements.txt` | Python 판이 쓰는 패키지 (numpy, Pillow) |
 | `docs/` | README 이미지 |
 
-## 7. 설치와 실행
+## 6. 설치와 실행
 
 Windows 배경화면은 C++ / Direct3D 11로 만든 `blackhole.exe` 하나로 돈다. Python도, Visual Studio도 필요 없다.
 
@@ -329,7 +262,7 @@ Windows 배경화면은 C++ / Direct3D 11로 만든 `blackhole.exe` 하나로 �
 
 나머지 옵션(`--offline`, `--force-warp`, `--snapshot` 등)은 [wallpaper_cpp/README.md](wallpaper_cpp/README.md#실행)에 있다.
 
-### 7.1 리눅스 (우분투 24.04 GNOME)
+### 6.1 리눅스 (우분투 24.04 GNOME)
 
 GNOME(Wayland)에서는 프로그램이 바탕화면 아이콘 뒤에 창을 붙일 수 없어서 Windows 판 방식은 쓸 수 없다. 대신 `blackhole_linux.py`가 같은 그리기 코드(`render.py`, `triggers.py`)로 두 가지 방식을 제공한다.
 
@@ -414,7 +347,7 @@ systemctl --user daemon-reload && systemctl --user enable --now github-blackhole
 - 영상 재생은 Hanabi가 한다. 하드웨어 디코딩(VA-API)이 없으면 CPU를 조금 쓰고, 창을 최대화하거나 전체화면이면 Hanabi가 재생을 멈춘다.
 - 만든 그림과 영상은 `~/.local/share/github_blackhole/`에 저장되고, 예전 것은 지워진다.
 
-**C++ 판 (Python 없이)**: `wallpaper_cpp/linux`의 `blackhole_linux`는 위 Python 판과 옵션·저장 위치·원래 배경화면 백업이 같다. 둘을 섞어 써도 되고, systemd 서비스의 `ExecStart`만 바꾸면 된다. 그리기는 Android 판과 같은 OpenGL ES 렌더러를 화면 없이(EGL) 돌린다. GPU가 있으면 GPU를 쓰고, 없으면 Mesa가 CPU로 그린다.
+**C++ 판 (Python 없이)**: `wallpaper_cpp/linux`의 `blackhole_linux`는 위 Python 판과 옵션·저장 위치·원래 배경화면 백업이 같다. 둘을 섞어 써도 되고, systemd 서비스의 `ExecStart`만 바꾸면 된다. 그리기는 프로필 GIF와 같은 OpenGL ES 렌더러를 화면 없이(EGL) 돌린다. GPU가 있으면 GPU를 쓰고, 없으면 Mesa가 CPU로 그린다.
 
 ```bash
 sudo apt install cmake ninja-build g++ libegl-dev libgles-dev libegl-mesa0 libcurl4-openssl-dev zlib1g-dev \
@@ -428,9 +361,9 @@ cmake -S wallpaper_cpp/linux -B build_linux -G Ninja && cmake --build build_linu
 - 1080p 12초 영상: GPU 없이 4코어에서 약 22초 (Python 판 약 50초). `--out a.png` / `--out a.webm`은 파일만 만들고 배경화면은 바꾸지 않는다.
 - `--today`, `--fps`, `--seconds`, `--bitrate` 옵션이 더 있다.
 
-## 8. 설정값
+## 7. 설정값
 
-`render.py` 위쪽: 모양 설정. C++ 판(Windows·리눅스·Android)은 같은 값을 `wallpaper_cpp/src/physics/constants.h`에 두고 있어서, 바꾸면 두 곳을 같이 고친다 (셰이더에 적힌 값까지 같은지 CI가 `wallpaper_cpp/tests/check_parity.py`로 확인한다). 화면 대비 크기(`kSizeRatio`)는 `wallpaper_cpp/src/main.cpp`, 초당 프레임은 `--fps`로 정한다
+`render.py` 위쪽: 모양 설정. C++ 판(Windows·리눅스)은 같은 값을 `wallpaper_cpp/src/physics/constants.h`에 두고 있어서, 바꾸면 두 곳을 같이 고친다 (셰이더에 적힌 값까지 같은지 CI가 `wallpaper_cpp/tests/check_parity.py`로 확인한다). 화면 대비 크기(`kSizeRatio`)는 `wallpaper_cpp/src/main.cpp`, 초당 프레임은 `--fps`로 정한다
 
 | 이름 | 기본값 | 설명 |
 | --- | --- | --- |
@@ -463,7 +396,7 @@ cmake -S wallpaper_cpp/linux -B build_linux -G Ninja && cmake --build build_linu
 | `STREAK_FULL`, `MAX_SPIN` | 14, 1.6 | 가장 빨리 도는 연속 작업일, 그때의 속도 배율 |
 | `LANG_COLORS` | - | 언어별 색 |
 
-## 9. 성능
+## 8. 성능
 
 - 빛이 휘어 가는 길(슈바르츠실트 블랙홀의 빛 궤도)은 처음 한 번만 계산해서 표로 둔다. 매 프레임에는 원반 무늬 표를 원반 회전대로 돌려 읽기만 한다.
 - 움직이는 픽셀(원반)만 매 프레임 계산하고, 번지는 빛·그림자처럼 고정된 부분은 색이나 크기가 바뀔 때만 다시 계산한다.
@@ -472,14 +405,14 @@ cmake -S wallpaper_cpp/linux -B build_linux -G Ninja && cmake --build build_linu
 - 크기가 바뀔 때는 새 크기의 그림을 낮은 우선순위 스레드에서 구운 뒤 바꿔 끼운다.
 - **켜는 시간**: 빛 길 표·블랙홀 그림은 켤 때 한 번 구워서(864px 기준 약 0.5초) GPU로 올린다. 마지막으로 확인한 깃허브 값(언어·크기·스트릭 등)은 `%LOCALAPPDATA%\github_blackhole\state.json`에 저장해서, 켜자마자 그 크기·색·자전으로 시작한다. 리눅스 판과 프로필 GIF는 `render.py`의 계산 결과를 같은 폴더에 저장해 두고 다시 쓴다. 폴더를 지워도 괜찮다.
 
-## 10. 한계
+## 9. 한계
 
 - 공개 저장소에서 60일 동안 활동이 없으면 깃허브가 예약 워크플로를 자동으로 끈다. 메일이 오면 Actions 탭에서 다시 켜면 된다.
 
 - 빛이 휘는 길은 실제로 계산하지만, 원반 무늬는 진짜 가스 시뮬레이션이 아니라 만든 줄무늬다. 빛 길은 자전하지 않는 블랙홀 기준이라, 자전할 때의 그림자 모양은 흉내 낸 것이다. 원반 두께와 중력 적색편이는 넣지 않았다.
 - 사건은 1분마다 확인하므로 푸시하고 최대 1분 뒤에 보인다. 최근 푸시한 저장소 10개만 지켜본다.
 - 색은 저장소의 주 언어(깃허브가 정한, 코드가 가장 많은 언어) 하나로 센다. 한 저장소에서 다른 언어 파일을 고쳐도 주 언어로 들어간다.
-- 사건 효과·식음·회전 속도는 PC 배경화면과 Android 라이브 배경화면에만 있다. 프로필 GIF와 폰 이미지에는 없다. Android는 `status.json`(6시간마다)으로 보므로 커밋 효과가 늦게 나고, 머지·릴리스 효과는 없다.
+- 사건 효과·식음·회전 속도는 PC 배경화면에만 있다. 프로필 GIF에는 없다.
 - 열기와 스트릭은 잔디(하루 단위) 기준이라, 사건이 없을 때는 하루 단위로만 바뀐다.
 - Ctrl + Alt + Q 말고는 스스로 꺼지지 않는다. 탐색기 재시작·Windows 업데이트로 바탕화면 창이 다시 만들어지거나, 모니터를 꽂고 빼거나 해상도를 바꾸거나, 그리다가 오류가 나도 몇 초 뒤 다시 붙는다. 다만 10분 안에 오류로 5번 멈추면 계속 죽으면서 CPU를 쓰지 않게 포기한다.
 - 언제 왜 다시 붙었는지는 `%LOCALAPPDATA%\github_blackhole\blackhole_cpp.log`에 남는다. 오류면 어디서 났는지도 같이 남는다. 블랙홀이 안 보이면 이 파일부터 열어 보면 된다.

@@ -1,8 +1,8 @@
 # 블랙홀 - 리눅스용 C++ (OpenGL ES 3 / EGL)
 #   blackhole_linux         : GNOME 배경화면 (정지 그림 / Hanabi 영상). blackhole_linux.py 의 C++ 판
 #   blackhole_gles_snapshot : GLES 렌더러 확인용 스냅숏 (Python 판과 비교, tests/compare_*.py --exe)
-#   bh_parity_dump, bh_host_engine_test, bh_quality_test : 시험 (.github/workflows/ci.yml)
-# Android 라이브 배경화면(android/)과 같은 GLES 렌더러(src/gles)·셰이더를 씀
+#   bh_parity_dump, bh_quality_test : 시험 (.github/workflows/ci.yml)
+# 그리기는 src/gles 의 GLES 렌더러·셰이더 (프로필 GIF 프레임도 같은 것)
 #
 #   sudo apt install cmake g++ libegl-dev libgles-dev libegl-mesa0 libcurl4-openssl-dev zlib1g-dev
 #   (영상: gstreamer1.0-tools gstreamer1.0-plugins-good)
@@ -79,16 +79,6 @@ target_compile_definitions(blackhole_linux PRIVATE BH_REPO_DIR="${BH_REPO_DIR}")
 add_executable(bh_parity_dump ../tests/parity_dump.cpp)
 target_link_libraries(bh_parity_dump PRIVATE bh_core)
 target_compile_options(bh_parity_dump PRIVATE -Wall -Wextra)
-
-# Android 라이브 배경화면 엔진(WallpaperEngine)을 창 대신 pbuffer 로 시험 (android/app/src/main/cpp/tests)
-get_filename_component(BH_ANDROID_CPP ${CMAKE_CURRENT_SOURCE_DIR}/../../android/app/src/main/cpp ABSOLUTE)
-add_executable(bh_host_engine_test
-    ${BH_ANDROID_CPP}/tests/host_engine_test.cpp
-    ${BH_ANDROID_CPP}/wallpaper_engine.cpp
-)
-target_include_directories(bh_host_engine_test PRIVATE ${BH_ANDROID_CPP})
-target_link_libraries(bh_host_engine_test PRIVATE bh_core PkgConfig::EGL)
-target_compile_options(bh_host_engine_test PRIVATE -Wall -Wextra)
 
 # 화질 단계 시험 (Windows 판 scene/quality.*, 로그는 시험용으로 바꿔 끼움)
 add_executable(bh_quality_test ../tests/quality_test.cpp ${BH_SRC}/scene/quality.cpp)

@@ -5,7 +5,7 @@
 **A black hole that grows with your GitHub activity**
 
 The languages you've been using color its accretion disk, and it grows with your contributions over the last 7 days.<br>
-GitHub profile · Windows live wallpaper · Android wallpaper/widget, all from one repo.
+Decorate your GitHub profile and your PC wallpaper, all from one repo.
 
 [한국어](README.md) · [Make your own](#make-your-own-3-steps) · [Details](#how-it-works)
 
@@ -21,7 +21,7 @@ GitHub profile · Windows live wallpaper · Android wallpaper/widget, all from o
 - **It shrinks when you rest**: Size is based on the **last 7 days** of contributions, not lifetime totals. Busy week, big hole. Quiet week, it shrinks back.
 - **It reacts to your GitHub activity** (PC wallpaper): push commits and gas spirals in and fades out at the horizon; merge a PR or publish a release and a hot spot flares as it orbits the inner disk. Rest for days and the disk cools to a dim red; keep a streak going and it spins faster, and the hole itself starts spinning (its shadow flattens on one side, like a Kerr black hole). Today's contributions drift in as small specks of light, and background stars bend around the hole.
 - **Seamless loop**: The spinning disk loops without a visible seam.
-- **Same hole everywhere**: Profile GIF, a Windows live wallpaper (behind your desktop icons), and Android wallpaper / lock screen / widget images, all drawn by the same rules.
+- **Same hole on your profile and your PC**: The profile GIF and the PC live wallpaper (behind your Windows desktop icons, or on GNOME on Linux) are drawn by the same rules.
 - **Light on your PC**: The Windows wallpaper is C++ / Direct3D 11 and draws on the integrated GPU. **One exe (about 800 KB), no Python, about 2–3% of one CPU core.**
 - **Just fork it**: GitHub Actions draws and refreshes it. No server, no token required.
 
@@ -76,23 +76,9 @@ That's it.
 | File | Size | Use |
 | --- | --- | --- |
 | `blackhole.gif` | 840×300, ~1 MB | Profile README |
-| `phone/wallpaper.png` | 1080×2400 | Android home / lock screen (hole placed low to avoid the clock) |
-| `phone/widget.png`, `phone/widget_wide.png` | 800×800, 1200×560 | Widgets (with language and contribution caption) |
-| `status.json` | - | Current languages, 7-day contributions, size, streak, idle hours, today's contributions, update time |
+| `status.json` | - | Current languages, 7-day contributions, size, streak, idle hours, today's contributions, update time (the Linux wallpaper reads it when `gh` isn't available) |
 
 URL pattern: `https://raw.githubusercontent.com/<you>/github_blackhole/output/<file>`
-
-On Android, apps like **MacroDroid** or **Tasker** can download the wallpaper periodically and set it, and **KWGT** can show the widget image or read `status.json`. See [section 5 of the Korean README](README.md#5-폰-배경화면위젯-android) for step-by-step setup.
-
-### Android live wallpaper (C++)
-
-[`android/`](android/) is a live wallpaper app that draws the **moving** black hole on the home and lock screens. It builds the same physics and scene code as the Windows C++ wallpaper (`wallpaper_cpp/src`) with the NDK, with the shaders ported to OpenGL ES 3.0.
-
-- The disk spins; size, language colors, spin and cooling follow the same rules as the PC wallpaper.
-- It fetches `status.json` every 30 minutes (no token). If contributions went up, a commit light effect plays.
-- Renders at 60% of the screen resolution and upscales; pauses when hidden; 15 fps with no effects in battery saver.
-
-Build: open the `android/` folder in Android Studio, install NDK 27.2 and CMake 3.22.1, and run. Enter your GitHub username in the app and tap **Set as wallpaper**. Details and verification results: [android/README.md](android/README.md) (Korean).
 
 ## Windows live wallpaper
 
@@ -129,7 +115,7 @@ GNOME on Wayland doesn't let apps sit behind the desktop icons, so the Windows a
 - `python3 blackhole_linux.py --video` renders a seamless 12-second loop (WebM/VP9, encoded with GStreamer, no ffmpeg) and sets it as the video of the [Hanabi](https://github.com/jeffshee/gnome-ext-hanabi) live wallpaper extension. Use Hanabi's `gnome-46` branch on Ubuntu 24.04.
 - Add `--loop` to re-check GitHub every 15 minutes. With `--video` the loop is only re-rendered when language, size, streak or cooling changes (about 50 s at 1080p).
 - With a logged-in `gh` it reads your data directly (private contributions, streak, idle time). Without `gh` it reads `status.json` from the `output` branch (languages and 7-day contributions only).
-- A C++ build with the same options, files and wallpaper backup is in `wallpaper_cpp/linux` (`blackhole_linux`). It renders with the same OpenGL ES renderer as the Android app, headless through EGL (GPU if present, otherwise Mesa on the CPU), needs no Python, and makes the 1080p loop in about 22 s on 4 CPU cores (about 50 s for the Python script). Build: `cmake -S wallpaper_cpp/linux -B build_linux && cmake --build build_linux`, then `./build_linux/blackhole_linux --video`.
+- A C++ build with the same options, files and wallpaper backup is in `wallpaper_cpp/linux` (`blackhole_linux`). It renders with the same OpenGL ES renderer as the profile GIF, headless through EGL (GPU if present, otherwise Mesa on the CPU), needs no Python, and makes the 1080p loop in about 22 s on 4 CPU cores (about 50 s for the Python script). Build: `cmake -S wallpaper_cpp/linux -B build_linux && cmake --build build_linux`, then `./build_linux/blackhole_linux --video`.
 - `--restore` puts your original background back.
 
 ```bash
@@ -156,14 +142,14 @@ python tools/make_profile.py --login <you> --out dist/blackhole.gif   # real dat
 | `triggers.py` | GitHub languages → colors, 7-day contributions → size |
 | `wallpaper_cpp/` | Windows live wallpaper (C++ / Direct3D 11) |
 | `blackhole_linux.py` | Linux (GNOME) wallpaper: still background or a looping video for Hanabi |
-| `tools/make_profile.py` | Profile GIF + phone images |
+| `tools/make_profile.py` | Profile GIF and `status.json` |
 | `.github/workflows/profile.yml` | Regenerates everything every 6 hours into the `output` branch |
 | `.github/workflows/wallpaper_exe.yml` | Builds `blackhole.exe` into the `wallpaper` release |
 
 ## Limitations
 
-- Activity effects, cooling and spin speed are wallpaper-only; the profile GIF and phone images don't have them. Effects show up to a minute after you push.
+- Activity effects, cooling and spin speed are wallpaper-only; the profile GIF doesn't have them. Effects show up to a minute after you push.
 - Contributions follow GitHub's own counting rules (e.g. commits outside the default branch or in forks may not count).
 - The GIF uses 256 colors, so soft glows may show slight banding. GitHub's image cache can delay updates by a few minutes.
-- The wallpaper only stops on `Ctrl + Alt + Q`. If Explorer or a Windows update recreates the desktop window, monitors or resolution change, or drawing throws an error, it reattaches a few seconds later (it gives up after 5 errors within 10 minutes). Every restart, with the error if there was one, is logged to `%LOCALAPPDATA%\github_blackhole\blackhole.log`.
+- The wallpaper only stops on `Ctrl + Alt + Q`. If Explorer or a Windows update recreates the desktop window, monitors or resolution change, or drawing throws an error, it reattaches a few seconds later (it gives up after 5 errors within 10 minutes). Every restart, with the error if there was one, is logged to `%LOCALAPPDATA%\github_blackhole\blackhole_cpp.log`.
 - GitHub disables scheduled workflows in public repos after 60 days without activity. If you get the email, re-enable it in the Actions tab.

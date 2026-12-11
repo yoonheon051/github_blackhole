@@ -1,14 +1,14 @@
-"""깃허브 프로필(README)용 움직이는 블랙홀 GIF + 폰 배경화면·위젯 이미지 만들기
+"""깃허브 프로필(README)용 움직이는 블랙홀 GIF 만들기
 
 - 색: 최근 7일 동안 contribution 을 남긴 저장소들의 언어 비중대로 섞은 색, 크기: 최근 7일 contribution 수 (triggers.py 와 같은 기준)
 - 강착원반이 도는 모습을 이음매 없이 반복되는 GIF 로 저장
-- 같은 폴더의 phone/ 에 폰 배경화면(wallpaper.png)과 위젯 이미지(widget.png, widget_wide.png)도 저장
+- 같은 폴더에 현재 값(status.json)도 저장 (리눅스 판이 gh 없을 때 씀)
 
 실행 예:
   python tools/make_profile.py --login yoonheon051 --out dist/blackhole.gif
   python tools/make_profile.py --lang Kotlin --contrib 40 --out test.gif    # 깃허브 조회 없이 테스트
 필요: numpy, Pillow, (조회할 때) gh CLI
-GIF 프레임은 C++ 판(blackhole_profile_frames, GLES)이 있으면 그것으로 그림 (안드로이드·리눅스 판과 같은 셰이더, CPU 로도 약 4배 빠름).
+GIF 프레임은 C++ 판(blackhole_profile_frames, GLES)이 있으면 그것으로 그림 (리눅스 판과 같은 셰이더, CPU 로도 약 4배 빠름).
   찾는 곳: 환경 변수 BLACKHOLE_PROFILE_FRAMES → build_linux/ → PATH. 없거나 실패하면 Python 판으로 그림
   (--renderer python 으로 Python 판만, --renderer cpp 로 C++ 판만 쓰게 할 수 있음)
 """
@@ -40,8 +40,6 @@ def main():
     ap.add_argument("--height", type=int, default=300)
     ap.add_argument("--fps", type=int, default=12)
     ap.add_argument("--seconds", type=float, default=5.0, help="한 바퀴(반복) 길이")
-    ap.add_argument("--phone-size", default="1080x2400", help="폰 배경화면 크기 (가로x세로)")
-    ap.add_argument("--no-phone", action="store_true", help="폰 배경화면·위젯 이미지는 만들지 않음")
     ap.add_argument("--renderer", choices=["auto", "cpp", "python"], default="auto",
                     help="GIF 프레임을 그릴 판. auto: C++ 판이 있으면 쓰고, 없거나 실패하면 Python 판")
     a = ap.parse_args()
@@ -85,12 +83,8 @@ def main():
     print(f"저장: {a.out} ({os.path.getsize(a.out) / 1e6:.2f} MB, {n} 프레임)")
 
     out_dir = os.path.dirname(os.path.abspath(a.out))
-    if not a.no_phone:
-        pw, ph = (int(x) for x in a.phone_size.lower().split("x"))
-        make_phone(os.path.join(out_dir, "phone"), pw, ph, tint, scale, langs, contrib)
-
-    # 프로필·Android 라이브 배경화면에서 쓸 수 있게 현재 값도 같이 저장
-    #   streak·idle_h·today 는 잔디 달력에서 (--contrib 로 직접 지정하면 빠짐. 앱은 없는 값을 기본값으로 씀)
+    # 리눅스 판(gh 가 없을 때)이 쓸 수 있게 현재 값도 같이 저장
+    #   streak·idle_h·today 는 잔디 달력에서 (--contrib 로 직접 지정하면 빠짐. 읽는 쪽은 없는 값을 기본값으로 씀)
     status = {"languages": {k: round(v, 3) for k, v in langs.items()},
               "languages_text": tg.describe_langs(langs) if langs else "",
               "contributions_7d": contrib, "scale": round(scale, 3),
@@ -178,23 +172,6 @@ def caption(img, lines):
         d.text((int(fs * 0.9), y), text, font=font, fill=(int(235 * alpha), int(240 * alpha), int(255 * alpha)))
         y += int(fs * 1.35)
     return img
-
-
-def make_phone(out, pw, ph, tint, scale, langs, contrib):
-    """폰 배경화면(잠금화면 시계를 피해 블랙홀을 조금 아래에)과 위젯 이미지"""
-    os.makedirs(out, exist_ok=True)
-    size = int(pw * 1.5) // 2 * 2
-    Image.fromarray(render.render_at(pw, ph, size, scale * 0.8, tint, center=(0.5, 0.6))).save(
-        os.path.join(out, "wallpaper.png"), optimize=True)
-
-    lines = [(tg.describe_langs(langs) if langs else "-", 1.0),
-             (f"{contrib} contributions / {tg.CONTRIB_DAYS}d", 0.7)]
-    for name, (w, h), center in [("widget.png", (800, 800), (0.5, 0.42)),
-                                 ("widget_wide.png", (1200, 560), (0.5, 0.44))]:
-        size = int(min(w, h) * 1.6) // 2 * 2
-        img = Image.fromarray(render.render_at(w, h, size, scale * 0.7, tint, center=center))
-        caption(img, lines).save(os.path.join(out, name), optimize=True)
-    print(f"폰 이미지 저장: {out}")
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@
 
 namespace bh {
 
-// state.json 글자 → 상태 (Android 처럼 파일이 아닌 곳에서 받은 JSON 에도 씀). 읽지 못하면 nullopt
+// state.json 글자 → 상태 (파일이 아닌 곳에서 받은 JSON 에도 씀). 읽지 못하면 nullopt
 std::optional<GithubState> StateFromJson(const std::string& text);
 
 #ifdef _WIN32

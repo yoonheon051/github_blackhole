@@ -1,5 +1,5 @@
 #pragma once
-// 깃허브 상태 (블랙홀 모양을 정하는 값). Windows·리눅스·Android 가 같이 씀
+// 깃허브 상태 (블랙홀 모양을 정하는 값). Windows·리눅스가 같이 씀
 #include <string>
 #include <vector>
 

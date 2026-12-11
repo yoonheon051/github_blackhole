@@ -9,7 +9,7 @@
 //   blackhole_linux --out a.png|a.webm  파일만 만들고 지정하지 않음 (확인용)
 //   테스트: --lang Python:3,Kotlin:2 --contrib 40 --streak 14 --idle 120 --size 2560x1440
 //
-// 그리기는 Android 판과 같은 GLES 렌더러(src/gles)를 EGL 로 화면 없이 돌림 → GPU 가 있으면 GPU,
+// 그리기는 GLES 렌더러(src/gles)를 EGL 로 화면 없이 돌림 → GPU 가 있으면 GPU,
 // 없으면 Mesa llvmpipe(CPU). Python·numpy 가 필요 없음. GPU 없이 4코어에서 1920x1080 12초 영상이 약 22초
 // (그리기 18초 + 인코딩. Python 판은 그리기만 약 26초)
 #include <sys/wait.h>

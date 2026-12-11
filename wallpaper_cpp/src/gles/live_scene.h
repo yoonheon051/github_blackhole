@@ -5,7 +5,7 @@
 //   - 크기·자전: 새 그림 굽기를 워커 스레드에서 하고, 다 되면 바꿔 끼움 (첫 그림도. GL 스레드는 굽기를 기다리지 않음)
 //   - 구운 그림 한 장은 프로세스 안에 남겨 둠: 같은 크기·값으로 다시 만들면(미리보기 → 실제 배경화면 등) 굽지 않음
 //   - 사건 효과: 새 사건(seq 가 늘어난 것)과 오늘 contribution 을 HoleEffects 로
-// Android 라이브 배경화면(android/)과 리눅스 판이 같이 씀. 모든 함수는 GL 스레드에서 부를 것.
+// 리눅스 판이 씀. 모든 함수는 GL 스레드에서 부를 것.
 #include <atomic>
 #include <future>
 #include <memory>
@@ -48,7 +48,7 @@ public:
     // 시간을 now(초)로 진행하고 지금 바인드된 프레임버퍼에 그림
     void Frame(double now);
 
-    // 효과를 끔/켬 (Android 절전 모드 등). 끄면 진행 중인 효과도 지움
+    // 효과를 끔/켬 (절전 등). 끄면 진행 중인 효과도 지움
     void SetEffectsEnabled(bool on);
     bool baking() const { return baking_.valid(); }
 

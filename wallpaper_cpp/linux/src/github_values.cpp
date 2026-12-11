@@ -201,7 +201,7 @@ Got FromStatusJson(Values& v, std::string login) {
     }
     s.contrib = static_cast<int>(st->Num("contributions_7d", 0));
     s.streak = static_cast<int>(st->Num("streak", 0));
-    // 쉰 시간: Actions 가 잰 값 + 그 뒤로 지난 시간 (Android 판과 같음)
+    // 쉰 시간: Actions 가 잰 값 + 그 뒤로 지난 시간 (Python 판과 같음)
     if (st->Get("idle_h")) {
         const auto upd = ParseIsoUtc(st->Str("updated_at"));
         s.idleH = static_cast<float>(st->Num("idle_h", 0) + (upd ? std::max(UnixNow() - *upd, 0.0) / 3600.0 : 0.0));

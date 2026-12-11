@@ -1,4 +1,4 @@
-# gles 렌더러를 쓰는 CMake 프로젝트가 include 하는 것 (리눅스 판, Android)
+# gles 렌더러를 쓰는 CMake 프로젝트가 include 하는 것 (리눅스 판)
 #   include(<wallpaper_cpp>/src/gles/shaders.cmake)
 #   bh_embed_shaders(<타깃>)   → 타깃이 "gles_shaders.h" 를 include 할 수 있게 됨
 set(BH_GLES_DIR ${CMAKE_CURRENT_LIST_DIR})

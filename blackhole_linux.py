@@ -204,7 +204,7 @@ def fetch_values(a):
             v.update(langs=st.get("languages", {}), contrib=st.get("contributions_7d", 0),
                      source=f"status.json ({login}, {st.get('updated_at', '?')})")
             got.update(("contrib", "langs"))
-            if "idle_h" in st:   # 쉰 시간: Actions 가 잰 값 + 그 뒤로 지난 시간 (C++·Android 판과 같음)
+            if "idle_h" in st:   # 쉰 시간: Actions 가 잰 값 + 그 뒤로 지난 시간 (C++ 판과 같음)
                 upd = st.get("updated_at", "")
                 try:
                     ago = time.time() - dt.datetime.fromisoformat(upd.replace("Z", "+00:00")).timestamp()

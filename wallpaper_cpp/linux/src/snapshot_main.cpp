@@ -3,7 +3,7 @@
 //       [--lang Python:3,Kotlin:1] [--contrib 40] [--streak 10] [--idle 120] [--today 8]
 //       [--fx commit:3,merge:1] [--fx-rand 파일]
 // tests/compare_python.py, tests/compare_effects.py 에 --exe 로 넘기면 Python 판과 비교할 수 있음.
-// Android 와 리눅스 판이 쓰는 셰이더(gles/shaders)를 GPU 없는 곳에서도 그대로 시험하려고 만듦.
+// 리눅스 판·프로필 GIF 가 쓰는 셰이더(gles/shaders)를 GPU 없는 곳에서도 그대로 시험하려고 만듦.
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>

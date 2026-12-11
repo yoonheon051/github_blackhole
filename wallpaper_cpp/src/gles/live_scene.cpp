@@ -30,7 +30,7 @@ std::shared_ptr<const phys::HoleGeometry> FindCached(int size, float scale, floa
 
 void LowerThreadPriority() {
 #if defined(__linux__)
-    // 굽기는 오래 걸려도 되니 화면·입력 스레드에 양보 (리눅스·Android 는 스레드마다 nice 값이 따로 있음)
+    // 굽기는 오래 걸려도 되니 화면·입력 스레드에 양보 (리눅스는 스레드마다 nice 값이 따로 있음)
     setpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)), 10);
 #endif
 }
