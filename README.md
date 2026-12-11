@@ -156,7 +156,7 @@
   <tr>
     <td align="center"><img src="docs/colors/c.png" width="240"><br><b>C</b><br><code>#555555</code></td>
     <td align="center"><img src="docs/colors/cpp.png" width="240"><br><b>C++</b><br><code>#f34b7d</code></td>
-    <td align="center"><img src="docs/colors/csharp.png" width="240"><br><b>C#</b><br><code>#178600</code></td>
+    <td align="center"><img src="docs/colors/csharp.png" width="240"><br><b>C#</b><br><code>#7355dd</code></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/colors/go.png" width="240"><br><b>Go</b><br><code>#00ADD8</code></td>

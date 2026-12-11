@@ -44,7 +44,7 @@ STATE_FILE = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(os.path
 LANG_COLORS = {
     "Python": "#3572A5", "Kotlin": "#A97BFF", "Java": "#b07219", "JavaScript": "#f1e05a",
     "TypeScript": "#3178c6", "Dart": "#00B4AB", "HTML": "#e34c26", "CSS": "#663399",
-    "C": "#555555", "C++": "#f34b7d", "C#": "#178600", "Go": "#00ADD8", "Rust": "#dea584",
+    "C": "#555555", "C++": "#f34b7d", "C#": "#7355dd", "Go": "#00ADD8", "Rust": "#dea584",
     "Swift": "#F05138", "Shell": "#89e051", "PowerShell": "#012456", "Jupyter Notebook": "#DA5B0B",
     "Ruby": "#701516", "PHP": "#4F5D95", "Vue": "#41b883", "Svelte": "#ff3e00", "Lua": "#000080",
     "R": "#198CE7", "Scala": "#c22d40", "Objective-C": "#438eff", "Batchfile": "#C1F12E",
