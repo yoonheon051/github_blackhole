@@ -6,6 +6,7 @@
 
 // 빌드할 때 fxc 가 만든 셰이더 바이트코드 (CMakeLists.txt 참고)
 #include "background_ps.h"
+#include "band_vs.h"
 #include "fullscreen_vs.h"
 #include "fx_ps.h"
 #include "fx_vs.h"
@@ -37,13 +38,38 @@ static_assert(sizeof(HoleConstants) == 48 + 16 * kMaxPalette, "HLSL cbuffer 와 
 
 // common.hlsli 의 cbuffer BackgroundCB 와 같은 모양
 constexpr size_t kMaxSpots = 8;
+constexpr size_t kMaxBands = 4;
 struct alignas(16) BackgroundConstants {
     float tint[4];
     uint32_t spotCount;
-    uint32_t pad[3];
+    uint32_t bandCount;
+    uint32_t pad[2];
     float spots[kMaxSpots][4];
+    int32_t bands[kMaxBands][4];     // x, y, w, h
+    int32_t bandRow[kMaxBands][4];   // x: gBandTex 시작 줄
 };
-static_assert(sizeof(BackgroundConstants) == 32 + 16 * kMaxSpots, "HLSL cbuffer 와 크기가 달라짐");
+static_assert(sizeof(BackgroundConstants) == 32 + 16 * kMaxSpots + 32 * kMaxBands, "HLSL cbuffer 와 크기가 달라짐");
+
+// band.hlsl 의 cbuffer BandCB
+struct alignas(16) BandConstants {
+    float viewSize[2];
+    float bandH;
+    float topOff;
+    uint32_t first;
+    uint32_t pad[3];
+};
+static_assert(sizeof(BandConstants) == 32, "HLSL cbuffer 와 크기가 달라짐");
+
+// 띠의 움직이는 빛을 그리는 곳: 띠 + 그 위 띠 높이만큼 (그림판 밖은 자름)
+RECT BandFxRect(const BandLayout& b) {
+    const int top = std::max(0, b.y - static_cast<int>(b.h * kBandFxAbove));
+    return {b.x, top, b.x + b.w, b.y + b.h};
+}
+D3D11_VIEWPORT RectViewport(const RECT& r) {
+    return {static_cast<float>(r.left), static_cast<float>(r.top), static_cast<float>(r.right - r.left),
+            static_cast<float>(r.bottom - r.top), 0, 1};
+}
+constexpr size_t kMaxBandSplats = 2048;
 
 using DirectX::PackedVector::HALF;
 using DirectX::PackedVector::XMConvertFloatToHalf;
@@ -72,9 +98,11 @@ HRESULT MakeTexture(ID3D11Device* dev, UINT w, UINT h, UINT arraySize, DXGI_FORM
 
 }  // namespace
 
-bool Renderer::Init(Gpu& gpu, const std::vector<HoleLayout>& holes, const SceneParams& scene, bool blackBg) {
+bool Renderer::Init(Gpu& gpu, const std::vector<HoleLayout>& holes, const SceneParams& scene, bool blackBg,
+                    const std::vector<BandLayout>& bands) {
     gpu_ = &gpu;
     holes_ = holes;
+    bands_.assign(bands.begin(), bands.begin() + std::min(bands.size(), kMaxBands));
     scene_ = scene;
     blackBg_ = blackBg;
     auto* dev = gpu.device();
@@ -108,7 +136,7 @@ bool Renderer::Init(Gpu& gpu, const std::vector<HoleLayout>& holes, const SceneP
     rd.DepthClipEnable = TRUE;
     dev->CreateRasterizerState(&rd, &raster_);
 
-    if (!CreateDiskTexture() || !CreateBackground() || !CreateEffects()) return false;
+    if (!CreateDiskTexture() || !CreateBackground() || !CreateEffects() || !CreateBand()) return false;
     tint_ = PaletteAverage(scene_.palette);
     UploadBackgroundConstants();
 
@@ -219,6 +247,92 @@ void Renderer::SetEffects(const std::vector<FxSplat>& splats, const Rgb& glow) {
     ctx->Unmap(fxBuf_.Get(), 0);
 }
 
+bool Renderer::CreateBand() {
+    auto* dev = gpu_->device();
+    // 띠들을 위아래로 이어 붙인 텍스처 하나 (1080p 모니터 하나면 1920×80, 0.6MB). 띠가 없으면 1×1 검정
+    int tw = 1, th = 0;
+    bandRow_.clear();
+    for (const auto& b : bands_) {
+        bandRow_.push_back(th);
+        tw = std::max(tw, b.w);
+        th += b.h;
+    }
+    th = std::max(th, 1);
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = static_cast<UINT>(tw);
+    td.Height = static_cast<UINT>(th);
+    td.MipLevels = 1;
+    td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT;   // 깃허브 값이 바뀔 때만 UpdateSubresource
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    std::vector<uint32_t> black(static_cast<size_t>(tw) * th, 0xFF000000u);
+    D3D11_SUBRESOURCE_DATA init{black.data(), static_cast<UINT>(tw * 4), 0};
+    HRESULT hr = dev->CreateTexture2D(&td, &init, &bandTex_);
+    if (SUCCEEDED(hr)) hr = dev->CreateShaderResourceView(bandTex_.Get(), nullptr, &bandSrv_);
+    if (SUCCEEDED(hr)) hr = dev->CreateVertexShader(g_band_vs, sizeof(g_band_vs), nullptr, &bandVs_);
+    D3D11_BUFFER_DESC bd{};
+    bd.ByteWidth = static_cast<UINT>(sizeof(FxSplat) * kMaxBandSplats);
+    bd.Usage = D3D11_USAGE_DYNAMIC;
+    bd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    bd.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+    bd.StructureByteStride = sizeof(FxSplat);
+    if (SUCCEEDED(hr)) hr = dev->CreateBuffer(&bd, nullptr, &bandBuf_);
+    if (SUCCEEDED(hr)) hr = dev->CreateShaderResourceView(bandBuf_.Get(), nullptr, &bandFxSrv_);
+    D3D11_BUFFER_DESC cbd{};
+    cbd.ByteWidth = sizeof(BandConstants);
+    cbd.Usage = D3D11_USAGE_DYNAMIC;
+    cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    cbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    if (SUCCEEDED(hr)) hr = dev->CreateBuffer(&cbd, nullptr, &bandCb_);
+    if (FAILED(hr)) LogHr(L"은하수 띠 준비", hr);
+    bandFirst_.assign(bands_.size(), 0);
+    bandCount_.assign(bands_.size(), 0);
+    return SUCCEEDED(hr);
+}
+
+void Renderer::SetBandLook(const BandLook& look) {
+    if (bands_.empty() || blackBg_) return;
+    const auto t0 = std::chrono::steady_clock::now();
+    for (size_t k = 0; k < bands_.size(); ++k) {
+        const BandLayout& b = bands_[k];
+        std::vector<uint32_t> px(static_cast<size_t>(b.w) * b.h);
+        PaintBand(look, b.w, b.h, px.data(), static_cast<size_t>(b.w));
+        D3D11_BOX box{0, static_cast<UINT>(bandRow_[k]), 0, static_cast<UINT>(b.w), static_cast<UINT>(bandRow_[k] + b.h), 1};
+        gpu_->context()->UpdateSubresource(bandTex_.Get(), 0, &box, px.data(), static_cast<UINT>(b.w * 4), 0);
+    }
+    Log(L"은하수 띠 그림: %zu일, 띠 %zu개 → %.1fms", look.calendar.size(), bands_.size(),
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    InvalidateAll();
+}
+
+void Renderer::SetBandEffects(const std::vector<std::vector<FxSplat>>& perBand, bool redraw) {
+    bandRedraw_ = redraw && !bands_.empty();
+    if (!bandRedraw_) return;
+    size_t total = 0;
+    for (size_t k = 0; k < bands_.size(); ++k) {
+        bandFirst_[k] = static_cast<UINT>(total);
+        const size_t n = k < perBand.size() ? std::min(perBand[k].size(), kMaxBandSplats - total) : 0;
+        bandCount_[k] = static_cast<UINT>(n);
+        total += n;
+    }
+    if (total == 0) return;
+    auto* ctx = gpu_->context();
+    D3D11_MAPPED_SUBRESOURCE m{};
+    if (FAILED(ctx->Map(bandBuf_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
+        std::fill(bandCount_.begin(), bandCount_.end(), 0u);
+        return;
+    }
+    for (size_t k = 0; k < bands_.size(); ++k) {
+        if (bandCount_[k]) {
+            std::memcpy(static_cast<FxSplat*>(m.pData) + bandFirst_[k], perBand[k].data(), sizeof(FxSplat) * bandCount_[k]);
+        }
+    }
+    ctx->Unmap(bandBuf_.Get(), 0);
+}
+
 std::vector<int> Renderer::GeometrySizes() const {
     std::vector<int> sizes;
     for (const auto& g : geoms_) sizes.push_back(g.size);
@@ -268,6 +382,14 @@ void Renderer::UploadBackgroundConstants() {
             bc.spots[k][1] = spots[k].cy;
             bc.spots[k][2] = 1.0f / std::max(spots[k].radius * kGlowReach, 1e-3f);
         }
+        bc.bandCount = static_cast<uint32_t>(bands_.size());
+        for (uint32_t k = 0; k < bc.bandCount; ++k) {
+            bc.bands[k][0] = bands_[k].x;
+            bc.bands[k][1] = bands_[k].y;
+            bc.bands[k][2] = bands_[k].w;
+            bc.bands[k][3] = bands_[k].h;
+            bc.bandRow[k][0] = bandRow_[k];
+        }
     }
     gpu_->context()->UpdateSubresource(bgCb_.Get(), 0, nullptr, &bc, 0, 0);
 }
@@ -301,8 +423,11 @@ std::vector<RECT> Renderer::Draw(double tw, const std::vector<bool>& visible) {
 
     ID3D11Buffer* bgcb = bgCb_.Get();
     ctx->PSSetConstantBuffers(1, 1, &bgcb);
+    ID3D11ShaderResourceView* bandTex = bandSrv_.Get();
+    ctx->PSSetShaderResources(6, 1, &bandTex);
     std::vector<RECT> dirty;
     const bool full = fullRedrawLeft_ > 0;
+    auto bandVisible = [&](size_t k) { return k >= visible.size() || visible[k]; };
 
     // 1) 배경 (처음 몇 프레임만 화면 전체)
     if (full) {
@@ -313,6 +438,20 @@ std::vector<RECT> Renderer::Draw(double tw, const std::vector<bool>& visible) {
         ctx->RSSetViewports(1, &vp);
         ctx->Draw(3, 0);
         --fullRedrawLeft_;
+    }
+
+    // 1.5) 은하수 띠가 움직이는 프레임: 띠 자리의 배경(멈춰 있는 띠 포함)을 먼저 다시 깔고, 빛 점은 블랙홀 다음에 더함
+    //      (블랙홀 정사각형과 겹치는 몇 줄은 블랙홀 그림이 위에 오게. 매 프레임 같은 순서라 깜빡이지 않음)
+    if (bandRedraw_) {
+        ID3D11ShaderResourceView* bg = bgSrv_.Get();
+        ctx->PSSetShaderResources(4, 1, &bg);
+        ctx->PSSetShader(bgPs_.Get(), nullptr, 0);
+        for (size_t k = 0; k < bands_.size(); ++k) {
+            if (!bandVisible(k)) continue;
+            const D3D11_VIEWPORT vp = RectViewport(BandFxRect(bands_[k]));
+            ctx->RSSetViewports(1, &vp);
+            ctx->Draw(3, 0);
+        }
     }
 
     // 2) 보이는 블랙홀: 정사각형 전체를 한 번에 (별빛 휜 배경 + 블랙홀 + 플레어 주변 빛)
@@ -369,6 +508,36 @@ std::vector<RECT> Renderer::Draw(double tw, const std::vector<bool>& visible) {
             ctx->DrawInstanced(4, fxCount_, 0, 0);
         }
         dirty.push_back({x0, y0, x0 + hl.size, y0 + hl.size});
+    }
+    // 3) 은하수 띠의 움직이는 빛
+    if (bandRedraw_) {
+        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+        ctx->VSSetShader(bandVs_.Get(), nullptr, 0);
+        ID3D11ShaderResourceView* fx = bandFxSrv_.Get();
+        ctx->VSSetShaderResources(7, 1, &fx);
+        ID3D11Buffer* bcb = bandCb_.Get();
+        ctx->VSSetConstantBuffers(2, 1, &bcb);
+        ctx->PSSetShader(fxPs_.Get(), nullptr, 0);
+        ctx->OMSetBlendState(addBlend_.Get(), nullptr, 0xFFFFFFFF);
+        for (size_t k = 0; k < bands_.size(); ++k) {
+            if (!bandVisible(k)) continue;
+            const BandLayout& b = bands_[k];
+            const RECT fr = BandFxRect(b);
+            if (bandCount_[k] > 0) {
+                BandConstants bc{{static_cast<float>(fr.right - fr.left), static_cast<float>(fr.bottom - fr.top)},
+                                 static_cast<float>(b.h), static_cast<float>(b.y - fr.top), bandFirst_[k], {}};
+                D3D11_MAPPED_SUBRESOURCE m{};
+                if (SUCCEEDED(ctx->Map(bandCb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
+                    std::memcpy(m.pData, &bc, sizeof(bc));
+                    ctx->Unmap(bandCb_.Get(), 0);
+                }
+                const D3D11_VIEWPORT vp = RectViewport(fr);
+                ctx->RSSetViewports(1, &vp);
+                ctx->DrawInstanced(4, bandCount_[k], 0, 0);
+            }
+            dirty.push_back(fr);
+        }
+        bandRedraw_ = false;
     }
     if (full) dirty.clear();   // 비어 있으면 화면 전체
     return dirty;

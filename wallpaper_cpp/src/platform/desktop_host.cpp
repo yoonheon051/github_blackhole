@@ -33,28 +33,35 @@ HWND FindWallpaperHost() {
     return found;
 }
 
-std::vector<RECT> ListMonitors() {
+namespace {
+std::vector<RECT> EnumMonitors(bool work) {
     struct Item {
         RECT rc;
         bool primary;
     };
     std::vector<Item> items;
+    std::pair<std::vector<Item>*, bool> ctx{&items, work};
     EnumDisplayMonitors(
         nullptr, nullptr,
         [](HMONITOR mon, HDC, LPRECT, LPARAM lp) -> BOOL {
             MONITORINFO mi{sizeof(mi)};
             if (GetMonitorInfoW(mon, &mi)) {
-                reinterpret_cast<std::vector<Item>*>(lp)->push_back({mi.rcMonitor, (mi.dwFlags & MONITORINFOF_PRIMARY) != 0});
+                auto* p = reinterpret_cast<std::pair<std::vector<Item>*, bool>*>(lp);
+                p->first->push_back({p->second ? mi.rcWork : mi.rcMonitor, (mi.dwFlags & MONITORINFOF_PRIMARY) != 0});
             }
             return TRUE;
         },
-        reinterpret_cast<LPARAM>(&items));
+        reinterpret_cast<LPARAM>(&ctx));
     std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.primary > b.primary; });
     std::vector<RECT> out;
     out.reserve(items.size());
     for (const auto& it : items) out.push_back(it.rc);
     return out;
 }
+}  // namespace
+
+std::vector<RECT> ListMonitors() { return EnumMonitors(false); }
+std::vector<RECT> ListWorkAreas() { return EnumMonitors(true); }
 
 POINT VirtualOrigin() {
     return {GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN)};

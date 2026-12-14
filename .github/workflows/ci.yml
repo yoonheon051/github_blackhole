@@ -54,9 +54,16 @@ jobs:
           build_linux/blackhole_linux --video --out out/loop.webm --size 320x180 --seconds 1 --fps 6 $fixed
           test -s out/snapshot.bmp && test -s out/loop.webm
           BLACKHOLE_PROFILE_FRAMES=build_linux/blackhole_profile_frames python tools/make_profile.py \
-            --renderer cpp --lang Python:3,Kotlin:1 --contrib 12 --fps 6 --seconds 1 --out out/profile.gif
-          test -s out/profile.gif
+            --renderer cpp --lang Python:3,Kotlin:1 --contrib 12 --fps 6 --seconds 1 --out out/profile.gif \
+            --galaxy-out out/profile_galaxy.gif
+          test -s out/profile.gif && test -s out/profile_galaxy.gif
           ls -la out
+
+      - name: 프로필 GIF 미리 보기 올리기
+        uses: actions/upload-artifact@v4
+        with:
+          name: profile-preview
+          path: out/*.gif
 
       - name: Python 문법 확인
         run: python -m py_compile render.py effects.py triggers.py blackhole_linux.py tools/make_profile.py

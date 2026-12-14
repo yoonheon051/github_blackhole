@@ -46,14 +46,23 @@
 
 <img src="docs/gallery/events.png" width="100%" alt="커밋·PR 머지·릴리스·쉼에 따른 효과">
 
+### 잔디 1년치: 은하수 띠 (Windows 배경화면)
+
+<img src="docs/galaxy_band.png" width="100%" alt="작업표시줄 위 은하수 띠와 사건 효과">
+
 ## 내 블랙홀 만들기 (3단계)
 
 1. 이 저장소를 **Fork**한다. (오른쪽 위 Fork 버튼. 저장소 이름은 그대로 두는 것을 추천)
 2. Fork한 저장소의 **Actions** 탭에서 워크플로를 켜고(`I understand my workflows...`), `profile blackhole` → **Run workflow**를 한 번 누른다. 1분 정도 뒤 `output` 브랜치에 내 블랙홀이 생긴다. 이후로는 6시간마다 알아서 갱신된다.
-3. 내 프로필 저장소(`<아이디>/<아이디>`)의 `README.md`에 붙인다. `<아이디>`만 바꾸면 된다.
-   ```markdown
-   <img src="https://raw.githubusercontent.com/<아이디>/github_blackhole/output/blackhole.gif" width="100%" alt="github blackhole">
-   ```
+3. 내 프로필 저장소(`<아이디>/<아이디>`)의 `README.md`에 붙인다. `<아이디>`만 바꾸면 된다. 두 가지 판 중에 고른다.
+   - 블랙홀만 (840×300):
+     ```markdown
+     <img src="https://raw.githubusercontent.com/<아이디>/github_blackhole/output/blackhole.gif" width="100%" alt="github blackhole">
+     ```
+   - 아래에 은하수 띠(잔디 1년치)를 붙인 판 (840×384):
+     ```markdown
+     <img src="https://raw.githubusercontent.com/<아이디>/github_blackhole/output/blackhole_galaxy.gif" width="100%" alt="github blackhole">
+     ```
 
 끝. 비공개 저장소·비공개 contribution까지 반영하고 싶으면 [4장](#4-깃허브-프로필에-달기-깃꾸)의 토큰 설정을, PC 배경화면은 [6장](#6-설치와-실행)(리눅스는 [6.1](#61-리눅스-우분투-2404-gnome))을 보면 된다.
 
@@ -132,6 +141,12 @@
 - **별빛 휘기**: 블랙홀 뒤쪽 별빛도 중력렌즈로 휜다. 그림자 근처의 별은 늘어나 짧은 호가 되고, 그림자 둘레에 별빛 고리(아인슈타인 링)가 생긴다. 원반과 같은 빛 길 계산을 쓴다.
 - 사건을 찾으면 45초 뒤에 크기·색·스트릭도 다시 확인한다. contribution 집계가 조금 늦게 반영되기 때문이다.
 
+### 2.5 은하수 띠 (Windows 배경화면)
+
+잔디 1년치를 작업표시줄 바로 위에 얇은 별 띠로 깐다. 하루가 별 하나다. 쉰 날은 어두운 먼지, 활동한 날은 깃허브 잔디와 같은 4단계에 따라 희미한 별부터 성단까지 밝아진다. 활동이 많은 주 뒤에는 언어 색 성운이 끼고, 스트릭으로 이어진 날들은 별자리 선으로 이어진다. 오래 쉬면 원반처럼 별도 식어서 붉고 어두워진다. 스트릭이 7일 이상이면 오늘 별 둘레를 위성이 돈다.
+
+사건도 띠에 같이 나타난다. 커밋은 오늘 별로 떨어지는 유성우, PR 머지는 오늘 별에서 터지는 초신성과 피어나는 성운, 릴리스는 띠를 가로지르는 혜성, 새 저장소는 고리를 두른 행성이 된다. 멈춰 있는 부분은 깃허브 값이 바뀔 때만 한 번 그려 두고, 움직이는 게 없으면 띠를 다시 그리지 않아서 평소에 더하는 부하가 거의 없다. 자세한 내용은 [wallpaper_cpp/README.md](wallpaper_cpp/README.md#은하수-띠-8단계)에 있다.
+
 ## 3. 언어별 색상
 
 > 임시 미리보기다. `tools/make_previews.py`로 다시 만들 수 있다 (numpy, Pillow 필요).
@@ -174,12 +189,12 @@
 
 ## 4. 깃허브 프로필에 달기 (깃꾸)
 
-GitHub Actions가 6시간마다 블랙홀 GIF(840×300, 약 1~1.5MB)를 새로 만들어 이 저장소의 `output` 브랜치에 올린다. 깃허브 조회가 하나라도 실패하면 그 회차는 실패로 끝나고 아무것도 올리지 않는다 (기본색 그림으로 덮지 않고 지난번 결과가 그대로 남음).
+GitHub Actions가 6시간마다 블랙홀 GIF를 두 가지 판으로 새로 만들어 이 저장소의 `output` 브랜치에 올린다. 블랙홀만 있는 `blackhole.gif`(840×300, 약 1~1.5MB)와, 그 아래에 은하수 띠를 붙인 `blackhole_galaxy.gif`(840×384)다. 은하수 띠는 배경화면의 것([2.5](#25-은하수-띠-windows-배경화면))과 같다. 잔디 1년치가 별로 깔리고, 스트릭이 7일 이상이면 오늘 별 둘레를 위성이 돈다 (GIF 한 바퀴에 한 바퀴라 끊김 없이 반복). 사건 효과는 GIF에 넣지 않는다. 깃허브 조회가 하나라도 실패하면 그 회차는 실패로 끝나고 아무것도 올리지 않는다 (기본색 그림으로 덮지 않고 지난번 결과가 그대로 남음).
 색과 크기 기준은 배경화면과 같다. 강착원반이 도는 모습이 끊김 없이 반복된다.
 아이디는 저장소 주인으로 자동으로 정해지므로 Fork하면 그대로 내 블랙홀이 된다.
 
 1. 이 저장소 **Actions** 탭에서 `profile blackhole` 워크플로를 한 번 수동 실행(Run workflow)한다. 이후로는 자동으로 돈다. (Fork한 저장소는 Actions를 먼저 켜야 한다)
-2. 프로필 저장소(`<아이디>/<아이디>`)의 `README.md`에 아래를 붙인다.
+2. 프로필 저장소(`<아이디>/<아이디>`)의 `README.md`에 아래를 붙인다. 은하수 띠 판을 쓰려면 `blackhole.gif`를 `blackhole_galaxy.gif`로 바꾼다.
    ```markdown
    <p align="center">
      <img src="https://raw.githubusercontent.com/<아이디>/github_blackhole/output/blackhole.gif" width="100%" alt="github blackhole">
@@ -193,6 +208,7 @@ GitHub Actions가 6시간마다 블랙홀 GIF(840×300, 약 1~1.5MB)를 새로 �
 
 ```powershell
 python tools/make_profile.py --lang Python:3,Kotlin:2 --contrib 40 --out dist/blackhole.gif
+python tools/make_profile.py --out dist/blackhole.gif --galaxy-out dist/blackhole_galaxy.gif   # 두 판을 한 번에 (은하수 띠 판은 C++ 판 필요)
 ```
 
 | 옵션 | 기본값 | 설명 |

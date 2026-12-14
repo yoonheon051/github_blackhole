@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "common/json.h"
+#include "github/github_calc.h"
 
 namespace bh {
 
@@ -32,6 +33,16 @@ std::optional<GithubState> FromValue(const std::optional<json::Value>& v) {
     s.error = v->Str("error");
     s.date = v->Str("date");
     s.savedAt = v->Num("saved_at", 0);
+    if (const json::Value* cal = v->Get("calendar"); cal && cal->type == json::Value::Type::Array) {
+        if (const auto start = IsoToDay(v->Str("calendar_start"))) {
+            s.calendarStart = *start;
+            for (const auto& c : cal->arr) {
+                const double d = c.type == json::Value::Type::Number ? c.num : 0;
+                s.calendar.push_back(std::isfinite(d) ? static_cast<int>(std::clamp(d, 0.0, 1e6)) : 0);
+                if (s.calendar.size() >= 400) break;
+            }
+        }
+    }
     if (const json::Value* ev = v->Get("events"); ev && ev->type == json::Value::Type::Array) {
         for (const auto& e : ev->arr) {
             GithubEvent g;

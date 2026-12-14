@@ -18,6 +18,9 @@
 //   --snapshot a.bmp [--size 864] [--t 1.3] [--black]   블랙홀 하나를 BMP 로 저장하고 끝 (Python 과 비교용)
 //       [--fx commit:3,merge:1] [--today N] [--fx-rand 파일]   0초에 사건을 일으키고 t 초 뒤 효과까지 그림
 //       (--fx-rand: Python 이 뽑은 난수(0~1, 한 줄에 하나)를 그대로 써서 같은 모양으로)
+//   --snapshot a.bmp --desktop 1920x1080 [--taskbar 48] [--t 2] [--fx merge:1] [--fake-calendar]
+//       바탕화면 전체(배경 + 블랙홀 + 작업표시줄 위 은하수 띠)를 BMP 로 (띠 확인용. 달력이 없으면 가짜 잔디)
+//   --no-band         은하수 띠를 그리지 않음
 // 끄기: Ctrl+Alt+Q
 #include <windows.h>
 #include <shellapi.h>
@@ -43,6 +46,7 @@
 #include "platform/wallpaper_window.h"
 #include "github/triggers.h"
 #include "scene/effects.h"
+#include "scene/galaxy_band.h"
 #include "scene/hole_controller.h"
 #include "scene/palette.h"
 #include "scene/quality.h"
@@ -77,6 +81,10 @@ struct Options {
     bool dumpGeometry = false;   // --dump-geometry (스냅숏과 같이)
     std::string snapFx;          // --fx kind:n,...
     std::wstring snapFxRand;     // --fx-rand
+    int deskW = 0, deskH = 0;    // --desktop WxH (바탕화면 전체 스냅숏)
+    int taskbar = 48;            // --taskbar
+    bool fakeCalendar = false;   // --fake-calendar
+    bool band = true;            // --no-band 이면 false
 };
 
 std::string Narrow(const wchar_t* w) {
@@ -127,6 +135,17 @@ Options ParseOptions() {
         else if (a == L"--dump-geometry") o.dumpGeometry = true;
         else if (a == L"--fx") o.snapFx = Narrow(next());
         else if (a == L"--fx-rand") o.snapFxRand = next();
+        else if (a == L"--desktop") {
+            const std::wstring v = next();
+            const size_t x = v.find(L'x');
+            if (x != std::wstring::npos) {
+                o.deskW = std::max(64, _wtoi(v.substr(0, x).c_str()));
+                o.deskH = std::max(64, _wtoi(v.substr(x + 1).c_str()));
+            }
+        }
+        else if (a == L"--taskbar") o.taskbar = std::max(0, _wtoi(next()));
+        else if (a == L"--fake-calendar") o.fakeCalendar = true;
+        else if (a == L"--no-band") o.band = false;
     }
     LocalFree(argv);
     return o;
@@ -184,12 +203,50 @@ struct Scene {
 };
 
 // 비교용 스냅숏: 블랙홀 하나를 화면 없이 그려서 BMP 로 저장 (tests/compare_python.py 가 Python 결과와 비교)
-int RunSnapshot(const Options& opt, const Scene& scene) {
+int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
     Gpu gpu;
+    const bool desk = opt.deskW > 0;
     const UINT n = static_cast<UINT>(opt.snapSize);
-    if (!gpu.InitOffscreen(n, n, opt.forceWarp)) return 1;
+    const UINT sw = desk ? static_cast<UINT>(opt.deskW) : n, sh = desk ? static_cast<UINT>(opt.deskH) : n;
+    if (!gpu.InitOffscreen(sw, sh, opt.forceWarp)) return 1;
     Renderer r;
-    if (!r.Init(gpu, {{opt.snapSize / 2, opt.snapSize / 2, opt.snapSize}}, scene.params, opt.snapBlack)) return 1;
+    std::vector<HoleLayout> holes{{opt.snapSize / 2, opt.snapSize / 2, opt.snapSize}};
+    std::vector<BandLayout> bands;
+    if (desk) {
+        holes = {{opt.deskW / 2, opt.deskH / 2, static_cast<int>(opt.deskH * kSizeRatio) / 2 * 2}};
+        if (opt.band) bands.push_back(MakeBandLayout(0, opt.deskW, opt.deskH, opt.deskH - opt.taskbar));
+        if (state.calendar.empty() || opt.fakeCalendar) {
+            const int td = LocalToday(), start = td - ((td + 4) % 7) - 52 * 7;
+            state.calendarStart = start;
+            state.calendar = DemoCalendar(td - start + 1, 7);
+            Log(L"스냅숏: 가짜 잔디로 그림");
+        }
+    }
+    if (!r.Init(gpu, holes, scene.params, opt.snapBlack, bands)) return 1;
+    const BandLook look = MakeBandLook(state);
+    r.SetBandLook(look);
+    if (!bands.empty()) {   // 띠의 움직이는 빛: 0초에 사건 → t 초 모습
+        BandEffects bfx;
+        bfx.SetSatellite(state.streak >= 7);
+        size_t pos = 0;
+        while (pos < opt.snapFx.size()) {
+            size_t end = opt.snapFx.find(',', pos);
+            if (end == std::string::npos) end = opt.snapFx.size();
+            const std::string item = opt.snapFx.substr(pos, end - pos);
+            const size_t colon = item.find(':');
+            bfx.Trigger(item.substr(0, colon), colon == std::string::npos ? 1 : std::atoi(item.c_str() + colon + 1), 0.0);
+            pos = end + 1;
+        }
+        float u = 1, v = 0.5f;
+        BandTodayPos(look, u, v);
+        const BandLayout& b = bands[0];
+        const float aspect = static_cast<float>(b.w) / b.h;
+        std::vector<std::vector<FxSplat>> per(1);
+        bfx.Activity(opt.snapT);
+        bfx.Build(opt.snapT, aspect, u * aspect, v, scene.params.palette, per[0]);
+        r.SetBandEffects(per, true);
+        Log(L"스냅숏 띠: %dx%d (y %d), 빛 점 %zu개", b.w, b.h, b.y, per[0].size());
+    }
     if (!opt.snapFx.empty() || opt.today > 0) {
         // 0초에 사건 → t 초까지 30fps 로 진행한 효과 (tools/make_event_previews.py play 와 같음)
         HoleEffects fx;
@@ -223,8 +280,8 @@ int RunSnapshot(const Options& opt, const Scene& scene) {
 
     BITMAPFILEHEADER fh{};
     BITMAPINFOHEADER ih{sizeof(ih)};
-    ih.biWidth = static_cast<LONG>(n);
-    ih.biHeight = -static_cast<LONG>(n);   // 위에서 아래
+    ih.biWidth = static_cast<LONG>(sw);
+    ih.biHeight = -static_cast<LONG>(sh);   // 위에서 아래
     ih.biPlanes = 1;
     ih.biBitCount = 32;
     fh.bfType = 0x4D42;
@@ -334,6 +391,7 @@ struct Live {
     std::string lastError;
     std::vector<GithubEvent> pending;   // 아직 효과로 바꾸지 않은 사건
     HoleEffects fx;                     // 사건 효과 (모든 모니터의 블랙홀에 같이 그림)
+    BandEffects bandFx;                 // 은하수 띠의 사건 효과 (모든 모니터의 띠에 같이)
 };
 
 // 1초마다 깃허브 트리거 값이 바뀌었는지 보고, 바뀌었으면 목표를 바꿈 (잠깐 잠그고 복사만 하니 가벼움)
@@ -378,12 +436,14 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
     WallpaperWindow win;
     std::vector<RECT> monitors;
     std::vector<HoleLayout> holes;
+    std::vector<BandLayout> bands;
     int W = 0, H = 0;
     if (opt.window) {
         W = 1280;
         H = 800;
         if (!win.CreateTopLevel(W, H)) return End::Fail;
         holes.push_back({W / 2, H / 2, static_cast<int>(H * kSizeRatio) / 2 * 2});
+        bands.push_back(MakeBandLayout(0, W, H, H - 8));
     } else {
         RECT rc{};
         GetClientRect(host, &rc);
@@ -391,10 +451,15 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
         H = rc.bottom - rc.top;
         const POINT origin = VirtualOrigin();   // WorkerW 는 모든 모니터를 덮으므로 가상 화면 원점 기준으로
         monitors = ListMonitors();
-        for (const RECT& m : monitors) {
+        const std::vector<RECT> work = ListWorkAreas();
+        for (size_t i = 0; i < monitors.size(); ++i) {
+            const RECT& m = monitors[i];
             const int mh = m.bottom - m.top;
             holes.push_back({m.left - origin.x + (m.right - m.left) / 2, m.top - origin.y + mh / 2,
                              static_cast<int>(mh * kSizeRatio) / 2 * 2});
+            // 은하수 띠: 작업표시줄 바로 위 (작업 영역을 못 읽으면 모니터 아래 끝)
+            const LONG workBottom = i < work.size() ? work[i].bottom : m.bottom;
+            bands.push_back(MakeBandLayout(m.left - origin.x, m.right - m.left, mh, workBottom - origin.y));
         }
         if (!win.CreateChild(host, W, H, opt.layered)) return End::Fail;
     }
@@ -409,10 +474,16 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
     Renderer renderer;
     const double t0 = clock.Now();
     SceneParams params{ctrl.palette(), ctrl.dim(), lv.bakedScale, lv.bakedKerr};
-    if (!renderer.Init(gpu, holes, params)) {
+    if (!opt.band) bands.clear();
+    if (!renderer.Init(gpu, holes, params, false, bands)) {
         why = L"렌더러 준비 실패";
         return End::Fail;
     }
+    BandLook bandLook = MakeBandLook(lv.state);
+    renderer.SetBandLook(bandLook);
+    double lastBandDraw = -1;
+    bool bandWasActive = false;
+    std::vector<std::vector<FxSplat>> bandSplats(bands.size());
     ctrl.MarkBackgroundPainted();
     Log(L"그리기 시작: %s, 화면 %dx%d, 블랙홀 %zu개, 준비 %.0fms, 스왑체인 %s%s", gpu.adapterName().c_str(), W, H,
         holes.size(), (clock.Now() - t0) * 1000, opt.blit ? L"blit" : L"flip",
@@ -501,7 +572,15 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
 
         // ---- 깃허브 상태 → 목표 → 부드럽게 ----
         PollState(lv, now);
-        ctrl.Update(dt);   // 가려져 있어도 색·회전·열기는 같이 따라감
+        ctrl.Update(dt);
+        if (!bands.empty()) {   // 잔디·스트릭·언어·열기(20칸)가 바뀌었을 때만 띠를 다시 그림 (많아야 15분에 한 번쯤)
+            BandLook look = MakeBandLook(lv.state);
+            if (!(look == bandLook)) {
+                bandLook = std::move(look);
+                renderer.SetBandLook(bandLook);
+                staticDrawn = false;
+            }
+        }   // 가려져 있어도 색·회전·열기는 같이 따라감
 
         // 크기·자전: 워커가 다 구웠으면 바꿔 끼우고, 아니면 다음 굽기를 시작
         if (baking.valid()) {
@@ -533,8 +612,12 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
         if (tier == Tier::Static) {
             lv.pending.clear();
             lv.fx.Clear();
+            lv.bandFx.Clear();
         } else {
-            for (const auto& e : lv.pending) lv.fx.Trigger(e.kind, e.n, now);
+            for (const auto& e : lv.pending) {
+                lv.fx.Trigger(e.kind, e.n, now);
+                lv.bandFx.Trigger(e.kind, e.n, now);
+            }
             lv.pending.clear();
             lv.fx.SetAmbient(lv.state.today, now);   // 오늘 contribution 수만큼 감겨 드는 빛
         }
@@ -549,6 +632,25 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
         for (float& c : fxTint) c *= ctrl.dim();
         lv.fx.Build(now, renderer.bakedScale(), fxTint, fxSplats, fxGlow);   // 효과가 없으면 빈 목록
         renderer.SetEffects(fxSplats, fxGlow);
+        // 은하수 띠: 사건이 있으면 매 프레임, 위성만 돌면 초당 10번, 아무것도 없으면 그리지 않음 (끝난 직후 한 번은 지움)
+        if (!bands.empty()) {
+            lv.bandFx.SetSatellite(tier != Tier::Static && lv.state.streak >= 7);
+            const BandEffects::Pace pace = lv.bandFx.Activity(now);
+            const bool redraw = pace == BandEffects::Pace::Fast ||
+                                (pace == BandEffects::Pace::Slow && now - lastBandDraw >= 0.1) ||
+                                (pace == BandEffects::Pace::None && bandWasActive);
+            if (redraw) {
+                float u = 1, v = 0.5f;
+                BandTodayPos(bandLook, u, v);
+                for (size_t k = 0; k < bands.size(); ++k) {
+                    const float aspect = static_cast<float>(bands[k].w) / bands[k].h;
+                    lv.bandFx.Build(now, aspect, u * aspect, v, ctrl.palette(), bandSplats[k]);
+                }
+                lastBandDraw = now;
+            }
+            bandWasActive = pace != BandEffects::Pace::None;
+            renderer.SetBandEffects(bandSplats, redraw);
+        }
         const HRESULT hr = renderer.DrawAndPresent(ctrl.tw(), visible);
         if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
             why = L"GPU 장치를 잃음 (드라이버 업데이트·절전 복귀 등)";
@@ -592,7 +694,7 @@ int Run() {
         Scene scene;
         scene.spin = targets.spin;
         scene.params = {lv.ctrl->palette(), lv.ctrl->dim(), lv.bakedScale, lv.bakedKerr};
-        return RunSnapshot(opt, scene);
+        return RunSnapshot(opt, scene, lv.state);
     }
 
     // 두 번 켜지지 않게

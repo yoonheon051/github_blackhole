@@ -25,11 +25,15 @@ cbuffer HoleCB : register(b0) {
 cbuffer BackgroundCB : register(b1) {
     float4 gTint;         // 빛 색 rgb (팔레트를 섞은 한 가지 색)
     uint   gSpotCount;    // 블랙홀 수
-    uint3  gBgPad;
+    uint   gBandCount;    // 은하수 띠 수 (모니터마다 하나, 0 이면 없음)
+    uint2  gBgPad;
     float4 gSpots[8];     // 중심 x, y (그림판 좌표), 1/(그림자 반지름×3.2), -
+    int4   gBands[4];     // 은하수 띠 자리 x, y, 너비, 높이 (그림판 좌표)
+    int4   gBandRow[4];   // x: 띠 그림이 gBandTex 의 몇 번째 줄부터인지
 };
 
 Texture2D<float4> gBackground : register(t4);   // 빛을 뺀 우주 배경 (그림판 전체, 8비트)
+Texture2D<float4> gBandTex : register(t6);      // 은하수 띠의 멈춰 있는 부분 (띠들을 위아래로 이어 붙임, 배경에 더할 빛)
 
 float SpotGlow(float2 p) {
     float g = 0;
@@ -43,7 +47,12 @@ float SpotGlow(float2 p) {
 // 그림판 픽셀 하나의 배경색 (빛 빼고, 밖이면 검정)
 float3 SpaceRaw(int2 o, uint2 dims) {
     if (o.x < 0 || o.y < 0 || o.x >= (int)dims.x || o.y >= (int)dims.y) return 0;
-    return gBackground.Load(int3(o, 0)).rgb;
+    float3 c = gBackground.Load(int3(o, 0)).rgb;
+    for (uint k = 0; k < gBandCount; ++k) {   // 은하수 띠 (블랙홀 렌즈에 비친 모습도 같이 휘게 배경에 섞음)
+        int2 d = o - gBands[k].xy;
+        if (all(d >= 0) && d.x < gBands[k].z && d.y < gBands[k].w) c += gBandTex.Load(int3(d.x, d.y + gBandRow[k].x, 0)).rgb;
+    }
+    return c;
 }
 
 uint2 SpaceSize() {

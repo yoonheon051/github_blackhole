@@ -12,6 +12,7 @@
 #include "physics/blackhole_model.h"
 #include "scene/background.h"
 #include "scene/effects.h"
+#include "scene/galaxy_band.h"
 #include "scene/palette.h"
 
 namespace bh {
@@ -31,7 +32,9 @@ struct SceneParams {
 class Renderer {
 public:
     // blackBg: 배경 대신 검정 (Python 결과와 비교하는 스냅숏용)
-    bool Init(Gpu& gpu, const std::vector<HoleLayout>& holes, const SceneParams& scene, bool blackBg = false);
+    // bands: 은하수 띠 (holes 와 같은 모니터 순서, 비우면 없음)
+    bool Init(Gpu& gpu, const std::vector<HoleLayout>& holes, const SceneParams& scene, bool blackBg = false,
+              const std::vector<BandLayout>& bands = {});
 
     // tw: 원반이 돈 양 (render.py 의 t × SPIN_SPEED). 보이는 블랙홀만 그리고 화면에 내보냄
     HRESULT DrawAndPresent(double tw, const std::vector<bool>& visible);
@@ -55,6 +58,13 @@ public:
     // ---- 사건 효과 (6단계) ----
     // 다음 Draw 때 모든 블랙홀 위에 더할 빛 점과 플레어 주변 빛. 비우면 효과 없음 (추가 비용 0)
     void SetEffects(const std::vector<FxSplat>& splats, const Rgb& glow);
+
+    // ---- 은하수 띠 ----
+    // 멈춰 있는 부분을 다시 그려서 올림 (깃허브 값이 바뀔 때만. 화면 전체를 한 번 다시 칠함)
+    void SetBandLook(const BandLook& look);
+    const std::vector<BandLayout>& bands() const { return bands_; }
+    // 움직이는 부분 (띠마다 빛 점 목록). redraw 가 false 면 이번 프레임엔 띠를 그대로 둠 (앞 프레임 그림이 남음)
+    void SetBandEffects(const std::vector<std::vector<FxSplat>>& perBand, bool redraw);
 
 private:
     struct Geometry {   // 블랙홀 크기 하나의 구운 결과 (GPU 텍스처)
@@ -91,6 +101,18 @@ private:
     ComPtr<ID3D11BlendState> addBlend_;
     UINT fxCount_ = 0;
     Rgb fxGlow_{};
+
+    // 은하수 띠
+    bool CreateBand();
+    std::vector<BandLayout> bands_;
+    std::vector<int> bandRow_;   // 띠마다 gBandTex 에서 시작하는 줄
+    ComPtr<ID3D11Texture2D> bandTex_;
+    ComPtr<ID3D11ShaderResourceView> bandSrv_;
+    ComPtr<ID3D11VertexShader> bandVs_;
+    ComPtr<ID3D11Buffer> bandBuf_, bandCb_;
+    ComPtr<ID3D11ShaderResourceView> bandFxSrv_;
+    std::vector<UINT> bandFirst_, bandCount_;
+    bool bandRedraw_ = false;
 };
 
 }  // namespace bh

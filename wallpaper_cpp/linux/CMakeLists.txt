@@ -33,6 +33,7 @@ add_library(bh_core STATIC
     ${BH_SRC}/scene/palette.cpp
     ${BH_SRC}/scene/background.cpp
     ${BH_SRC}/scene/effects.cpp
+    ${BH_SRC}/scene/galaxy_band.cpp
     ${BH_SRC}/scene/hole_controller.cpp
     ${BH_SRC}/scene/state_source.cpp
     ${BH_SRC}/common/json.cpp
