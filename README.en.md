@@ -79,7 +79,43 @@ That's it.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Size | 0.55 | 0.60 | 0.67 | 0.74 | 0.82 | 0.90 | 1.00 |
 
-**Rendering.** A pure-numpy renderer modeled on NASA's black hole visualization. Light paths around a Schwarzschild black hole are traced once at startup, so the far side of the disk bends up over the shadow and its underside shows as a ring below, just like the real thing. The disk's streaks are procedural, not a gas simulation. Only moving pixels are recomputed per frame.
+**Rendering.** Modeled on NASA's black hole visualization. The Windows wallpaper, the profile images and the optional Linux C++ build are drawn in C++ (`wallpaper_cpp/`); `render.py` is the numpy version used by the Linux Python script, and CI checks that both give the same numbers. Light paths are traced once at startup and baked into tables, so each frame only rotates the disk texture and draws the moving effects.
+
+### The physics: what's computed and what isn't
+
+The picture is a physically computed skeleton with an artistic skin on top. The code is in `wallpaper_cpp/src/physics/blackhole_model.cpp` (and `render.py`). Lengths are in Schwarzschild radii (rs, the event horizon radius).
+
+**Computed**
+
+| What | How |
+| --- | --- |
+| Light paths | The photon orbit equation around a non-spinning (Schwarzschild) black hole, `u'' = -u + 1.5u²` with u = rs/r, solved with RK4 for about 2,350 impact parameters b (0.01–300 rs). The table stores how far each ray is deflected and where it crosses the disk plane. Rays that fall in stay black |
+| Three disk images | The disk is viewed from 7° above its plane (`DISK_INCL_DEG`). For each pixel the ray's first crossing of the disk plane (k=0, the direct view), its crossing after half an orbit (k=1, the far side arching over the shadow and the ring below it) and after another half (k=2, a thin ring just outside the shadow) are found. The disk is opaque, so nearer images hide farther ones. The "far side bends up over the shadow" look comes straight from this |
+| Shadow size | The shadow radius is the critical impact parameter b = 1.5·√3 ≈ 2.598 rs (`B_CRIT`), the exact theoretical value, drawn at `HORIZON` (0.24 of the window radius × size) |
+| Disk rotation | `SPIN_SPEED` (0.9 rad/s) at the inner edge, slowing as r^-1.5 outward (Keplerian), so the streaks shear from the inside out |
+| Inner edge with spin | The innermost stable circular orbit (ISCO) for spin a uses the exact Bardeen formula (6 M = 3 rs at a = 0, about 3.16 M at a = 0.75) |
+| Shadow edges with spin | The prograde and retrograde photon orbit radii of a Kerr black hole in its equatorial plane are computed exactly, and the shadow's left (approaching) and right edges are placed there |
+| Background lensing, Einstein ring | Using the deflection angle α(b) from the same table, the starlight seen at b comes from b − D·α(b), where D, the observer distance, is `LENS_A` (9 rs). Light from directly behind the hole spreads into a ring where b = D·α, at b ≈ 5.12 rs (about 1.97× the shadow radius), and inside it the sky from the opposite side appears flipped. The galaxy band passes right behind the hole, so the ring is made of Milky Way light |
+| Effects crossing behind | Gas blobs and hotspots use the same table to find their k=0/1/2 images, so a blob going behind the hole shows up arching over the shadow |
+
+**Different from reality**
+
+| What | Here | In reality |
+| --- | --- | --- |
+| Doppler beaming | The approaching (left) side is 12% brighter (`DOPPLER`); color doesn't change | The inner disk moves at close to half the speed of light. The approaching side is several to tens of times brighter and bluer, the receding side dim and red. *Interstellar* left this out for looks too. Only the event hotspots flicker somewhat closer to this |
+| Gravitational redshift | None on the disk. Only infalling gas blobs redden and dim inside the ISCO, as an imitation | The inner disk is redder and dimmer |
+| Disk color | GitHub language colors, each language owning a share of the disk | Blackbody color set by temperature. Mostly X-ray (stellar-mass) or ultraviolet (supermassive); to the eye a bluish white |
+| Brightness profile | Falls off as `(r_in/r)^0.4`, so it stays fairly bright out to the edge | Thin-disk theory (Novikov–Thorne) falls roughly as r^-3 and goes to zero at the inner edge: closer to a narrow bright ring |
+| Inner edge | 2.3 rs without spin (`R_IN`); with spin, 2.3 × (ISCO/6)^0.6, deliberately softened | Without spin there's no disk inside the ISCO at 3 rs. This picture draws the disk 0.7 rs further in |
+| Disk streaks | A precomputed noise texture (`gen_disk_noise.py`) rotated at Keplerian speed, two layers crossfading every 9 s so it never winds up forever | Gas clumping and tearing apart through magnetic turbulence; simulating it takes a supercomputer |
+| Disk thickness | Zero | Thin, but with real thickness, puffing up near the center |
+| Spinning black hole | Light paths stay Schwarzschild; the image is warped so only the shadow's edges match Kerr values | Light paths themselves are twisted (frame dragging), and the disk images distort asymmetrically |
+| Observer distance | Disk and shadow assume an observer infinitely far away; only the background lensing puts the observer at 9 rs | One observer sees both. With an observer at infinity the Einstein ring moves infinitely far from the shadow, off screen; an observer truly at 9 rs would see the disk much larger and distorted by perspective. The two are split so the ring sits around the shadow |
+| Lensing math | Small-angle formula (source = b − D·α), not accurate at a distance as close as 9 rs. Multiply-wound star images just outside the shadow are left out | Exact lensing traces every star ray all the way, like the disk |
+| Photon ring | A hand-shaped Gaussian line at b ≈ 1.004·b_crit plus a soft halo around it | The real photon ring is a stack of ever-thinner images of the disk (k = 2 and up). Only up to k = 2 is computed; the line stands in for the rest |
+| Brightness balance | Disk, stars and Milky Way are all visible together. The language-colored glow around the hole is decoration | The disk is so much brighter than the Milky Way that with the disk properly exposed the stars and band vanish |
+| Cooling, spin speed, size | Driven by idle time, streak and contribution count | Staging for GitHub activity. A real black hole's size is set by its mass, and the disk's speed by its size |
+| Galaxy band | One star per day; the busiest period becomes the galactic bulge, busy weeks get red hydrogen clouds. It looks like the Milky Way but is laid out from your contribution data | The bulge and nebulae sit where the real stars and gas are |
 
 ## Outputs on the `output` branch
 
@@ -153,18 +189,19 @@ python tools/make_profile.py --out dist/blackhole.gif --galaxy-out dist/blackhol
 
 | File | Role |
 | --- | --- |
-| `render.py` | Black hole and space background renderer (numpy only) |
+| `render.py` | Reference renderer in numpy, used by the Linux Python wallpaper and as the profile fallback |
 | `triggers.py` | GitHub languages → colors, 7-day contributions → size |
 | `wallpaper_cpp/` | Windows live wallpaper (C++ / Direct3D 11) |
 | `blackhole_linux.py` | Linux (GNOME) wallpaper: still background or a looping video for Hanabi |
-| `tools/make_profile.py` | Profile GIF and `status.json` |
+| `tools/make_profile.py` | Profile GIF/WebP and `status.json` (frames from the C++ `blackhole_profile_frames`, falling back to Python) |
 | `.github/workflows/profile.yml` | Regenerates everything every 6 hours into the `output` branch |
 | `.github/workflows/wallpaper_exe.yml` | Builds `blackhole.exe` into the `wallpaper` release |
 
 ## Limitations
 
 - Activity effects, cooling and spin speed are wallpaper-only; the profile GIF doesn't have them. Effects show up to a minute after you push.
+- The light bending is computed, but the disk's streaks, brightness and colors and the spinning black hole's shape are artistic. See [The physics](#the-physics-whats-computed-and-what-isnt) for which is which.
 - Contributions follow GitHub's own counting rules (e.g. commits outside the default branch or in forks may not count).
-- The GIF uses 256 colors, so soft glows may show slight banding. GitHub's image cache can delay updates by a few minutes.
+- The `.gif` uses 256 colors, so soft glows may show slight banding (the `.webp` doesn't). GitHub's image cache can delay updates by a few minutes.
 - The wallpaper only stops on `Ctrl + Alt + Q`. If Explorer or a Windows update recreates the desktop window, monitors or resolution change, or drawing throws an error, it reattaches a few seconds later (it gives up after 5 errors within 10 minutes). Every restart, with the error if there was one, is logged to `%LOCALAPPDATA%\github_blackhole\blackhole_cpp.log`.
 - GitHub disables scheduled workflows in public repos after 60 days without activity. If you get the email, re-enable it in the Actions tab.
