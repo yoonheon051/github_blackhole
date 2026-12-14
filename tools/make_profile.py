@@ -7,6 +7,8 @@
 실행 예:
   python tools/make_profile.py --login yoonheon051 --out dist/blackhole.gif
   python tools/make_profile.py --lang Kotlin --contrib 40 --out test.gif    # 깃허브 조회 없이 테스트
+  python tools/make_profile.py --out dist/blackhole.gif --galaxy-out dist/blackhole_galaxy.gif
+      # 두 가지 판을 한 번에: 블랙홀만 / 아래에 은하수 띠(잔디 1년치)를 붙인 판 (조회는 한 번)
 필요: numpy, Pillow, (조회할 때) gh CLI
 GIF 프레임은 C++ 판(blackhole_profile_frames, GLES)이 있으면 그것으로 그림 (리눅스 판과 같은 셰이더, CPU 로도 약 4배 빠름).
   찾는 곳: 환경 변수 BLACKHOLE_PROFILE_FRAMES → build_linux/ → PATH. 없거나 실패하면 Python 판으로 그림
@@ -42,6 +44,8 @@ def main():
     ap.add_argument("--seconds", type=float, default=5.0, help="한 바퀴(반복) 길이")
     ap.add_argument("--renderer", choices=["auto", "cpp", "python"], default="auto",
                     help="GIF 프레임을 그릴 판. auto: C++ 판이 있으면 쓰고, 없거나 실패하면 Python 판")
+    ap.add_argument("--galaxy-out", help="은하수 띠 판도 만들어 이 경로에 저장 (C++ 판 필요. 못 그리면 블랙홀만 판을 복사)")
+    ap.add_argument("--band-height", type=int, default=84, help="은하수 띠 높이 (px)")
     a = ap.parse_args()
 
     # 깃허브 조회는 그림을 그리기 전에 전부 함. 하나라도 실패하면 아무 파일도 쓰지 않고 실패로 끝냄
@@ -53,7 +57,7 @@ def main():
             langs = tg.github_languages(a.login)
         contrib = a.contrib if a.contrib is not None else tg.github_contributions(a.login)
         if a.contrib is None:
-            cal = tg.github_calendar(days=60, login=a.login)
+            cal = tg.github_calendar(days=365, login=a.login)   # 스트릭·쉰 시간, 은하수 띠
     except Exception as e:  # noqa: BLE001
         print(f"깃허브 확인 실패, 아무것도 만들지 않음: {e}", file=sys.stderr)
         return 1
@@ -73,14 +77,22 @@ def main():
     if frames is None:
         frames = python_frames(W, H, a.seconds, n, tint, scale)
 
-    # 모든 프레임이 같은 팔레트를 쓰게 해서 깜빡임 방지
-    sample = np.concatenate([f[::2, ::2] for f in frames[:: max(1, n // 6)]], axis=0)
-    pal = Image.fromarray(sample).quantize(colors=256, method=Image.Quantize.MEDIANCUT)
-    imgs = [Image.fromarray(f).quantize(palette=pal, dither=Image.Dither.NONE) for f in frames]
-    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    imgs[0].save(a.out, save_all=True, append_images=imgs[1:], duration=round(1000 / a.fps), loop=0,
-                 optimize=False, disposal=1)
-    print(f"저장: {a.out} ({os.path.getsize(a.out) / 1e6:.2f} MB, {n} 프레임)")
+    save_gif(frames, a.out, a.fps)
+
+    streak, idle_h = (tg.streak_and_idle(cal, today=cal[-1][0]) if cal else (0, 0.0))
+    if a.galaxy_out:
+        gframes = None
+        if a.renderer != "python":
+            gframes = cpp_frames(W, H, a.fps, a.seconds, n, langs, contrib,
+                                 band=(a.band_height, cal, streak, idle_h))
+        if gframes is None:
+            if a.renderer == "cpp":
+                return 1
+            print("은하수 띠 판을 그리지 못해서 블랙홀만 판을 복사함", file=sys.stderr)
+            os.makedirs(os.path.dirname(os.path.abspath(a.galaxy_out)), exist_ok=True)
+            shutil.copyfile(a.out, a.galaxy_out)
+        else:
+            save_gif(gframes, a.galaxy_out, a.fps)
 
     out_dir = os.path.dirname(os.path.abspath(a.out))
     # 리눅스 판(gh 가 없을 때)이 쓸 수 있게 현재 값도 같이 저장
@@ -90,11 +102,22 @@ def main():
               "contributions_7d": contrib, "scale": round(scale, 3),
               "updated_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     if cal is not None:
-        streak, idle_h = tg.streak_and_idle(cal, today=cal[-1][0] if cal else None)
         status.update(streak=streak, idle_h=round(idle_h, 2),
                       today=cal[-1][1] if cal else 0, date=cal[-1][0].isoformat() if cal else "")
     with open(os.path.join(out_dir, "status.json"), "w", encoding="utf-8") as f:
         json.dump(status, f, ensure_ascii=False)
+
+
+def save_gif(frames, path, fps):
+    """모든 프레임이 같은 팔레트를 쓰는 반복 GIF 로 저장 (깜빡임 방지)"""
+    n = len(frames)
+    sample = np.concatenate([f[::2, ::2] for f in frames[:: max(1, n // 6)]], axis=0)
+    pal = Image.fromarray(sample).quantize(colors=256, method=Image.Quantize.MEDIANCUT)
+    imgs = [Image.fromarray(f).quantize(palette=pal, dither=Image.Dither.NONE) for f in frames]
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    imgs[0].save(path, save_all=True, append_images=imgs[1:], duration=round(1000 / fps), loop=0,
+                 optimize=False, disposal=1)
+    print(f"저장: {path} ({os.path.getsize(path) / 1e6:.2f} MB, {n} 프레임)")
 
 
 def find_cpp():
@@ -107,8 +130,9 @@ def find_cpp():
     return None
 
 
-def cpp_frames(W, H, fps, seconds, n, langs, contrib):
-    """C++ 판(GLES)으로 그린 프레임 목록. 프로그램이 없거나 실패하면 None"""
+def cpp_frames(W, H, fps, seconds, n, langs, contrib, band=None):
+    """C++ 판(GLES)으로 그린 프레임 목록. 프로그램이 없거나 실패하면 None
+    band: (띠 높이, 달력 [(date, count)] 또는 None(가짜 잔디), 스트릭, 쉰 시간) → 아래에 은하수 띠를 붙인 판"""
     exe = find_cpp()
     if exe is None:
         print("C++ 판(blackhole_profile_frames)을 찾지 못함", file=sys.stderr)
@@ -120,6 +144,18 @@ def cpp_frames(W, H, fps, seconds, n, langs, contrib):
         raw = os.path.join(tmp, "frames.rgb")
         cmd = [exe, "--out", raw, "--width", str(W), "--height", str(H), "--fps", str(fps),
                "--seconds", repr(seconds), "--frames", str(n), "--lang", lang, "--contrib", str(contrib)]
+        out_h = H
+        if band is not None:
+            band_h, cal, streak, idle_h = band
+            out_h = H + band_h
+            cmd += ["--band", "--band-height", str(band_h), "--streak", str(streak), "--idle", repr(idle_h)]
+            if cal:
+                cal_path = os.path.join(tmp, "calendar.txt")
+                with open(cal_path, "w", encoding="utf-8") as f:
+                    f.write(cal[0][0].isoformat() + "\n" + " ".join(str(c) for _, c in cal) + "\n")
+                cmd += ["--calendar", cal_path]
+            else:
+                cmd += ["--fake-calendar"]
         try:
             r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=300, check=False)
         except (OSError, subprocess.TimeoutExpired) as e:
@@ -129,11 +165,11 @@ def cpp_frames(W, H, fps, seconds, n, langs, contrib):
             print(f"C++ 판 실패 (코드 {r.returncode}): {r.stderr.strip()}", file=sys.stderr)
             return None
         data = np.fromfile(raw, np.uint8)
-    if data.size != n * H * W * 3:
+    if data.size != n * out_h * W * 3:
         print(f"C++ 판 프레임 크기가 맞지 않음 ({data.size} 바이트)", file=sys.stderr)
         return None
     print(r.stdout.strip())
-    return list(data.reshape(n, H, W, 3))
+    return list(data.reshape(n, out_h, W, 3))
 
 
 def python_frames(W, H, T, n, tint, scale):

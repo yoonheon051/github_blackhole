@@ -54,10 +54,15 @@ Decorate your GitHub profile and your PC wallpaper, all from one repo.
 
 1. **Fork** this repo (keeping the name `github_blackhole` is recommended).
 2. In your fork, open the **Actions** tab, enable workflows (`I understand my workflows...`), then run **profile blackhole → Run workflow** once. About a minute later your black hole appears on the `output` branch, and it refreshes every 6 hours from then on.
-3. Add this to your profile repo (`<you>/<you>`) `README.md`, replacing `<you>` with your username:
-   ```markdown
-   <img src="https://raw.githubusercontent.com/<you>/github_blackhole/output/blackhole.gif" width="100%" alt="github blackhole">
-   ```
+3. Add this to your profile repo (`<you>/<you>`) `README.md`, replacing `<you>` with your username. Pick one of two versions:
+   - Black hole only (840×300):
+     ```markdown
+     <img src="https://raw.githubusercontent.com/<you>/github_blackhole/output/blackhole.gif" width="100%" alt="github blackhole">
+     ```
+   - With the galaxy band (your last year of contributions) underneath (840×384):
+     ```markdown
+     <img src="https://raw.githubusercontent.com/<you>/github_blackhole/output/blackhole_galaxy.gif" width="100%" alt="github blackhole">
+     ```
 
 That's it.
 
@@ -79,7 +84,8 @@ That's it.
 
 | File | Size | Use |
 | --- | --- | --- |
-| `blackhole.gif` | 840×300, ~1 MB | Profile README |
+| `blackhole.gif` | 840×300, ~1 MB | Profile README (black hole only) |
+| `blackhole_galaxy.gif` | 840×384 | Profile README, with the galaxy band underneath. Same band as the wallpaper; with a streak of 7+ days a satellite circles today's star once per loop. No event effects |
 | `status.json` | - | Current languages, 7-day contributions, size, streak, idle hours, today's contributions, update time (the Linux wallpaper reads it when `gh` isn't available) |
 
 URL pattern: `https://raw.githubusercontent.com/<you>/github_blackhole/output/<file>`
@@ -138,6 +144,7 @@ See [section 7.1 of the Korean README](README.md#71-리눅스-우분투-2404-gno
 pip install numpy pillow
 python tools/make_profile.py --lang Python:3,Kotlin:2 --contrib 40 --out dist/blackhole.gif
 python tools/make_profile.py --login <you> --out dist/blackhole.gif   # real data, needs gh CLI
+python tools/make_profile.py --out dist/blackhole.gif --galaxy-out dist/blackhole_galaxy.gif   # both versions (galaxy needs the C++ frames program)
 ```
 
 ## Files

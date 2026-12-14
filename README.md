@@ -54,10 +54,15 @@
 
 1. 이 저장소를 **Fork**한다. (오른쪽 위 Fork 버튼. 저장소 이름은 그대로 두는 것을 추천)
 2. Fork한 저장소의 **Actions** 탭에서 워크플로를 켜고(`I understand my workflows...`), `profile blackhole` → **Run workflow**를 한 번 누른다. 1분 정도 뒤 `output` 브랜치에 내 블랙홀이 생긴다. 이후로는 6시간마다 알아서 갱신된다.
-3. 내 프로필 저장소(`<아이디>/<아이디>`)의 `README.md`에 붙인다. `<아이디>`만 바꾸면 된다.
-   ```markdown
-   <img src="https://raw.githubusercontent.com/<아이디>/github_blackhole/output/blackhole.gif" width="100%" alt="github blackhole">
-   ```
+3. 내 프로필 저장소(`<아이디>/<아이디>`)의 `README.md`에 붙인다. `<아이디>`만 바꾸면 된다. 두 가지 판 중에 고른다.
+   - 블랙홀만 (840×300):
+     ```markdown
+     <img src="https://raw.githubusercontent.com/<아이디>/github_blackhole/output/blackhole.gif" width="100%" alt="github blackhole">
+     ```
+   - 아래에 은하수 띠(잔디 1년치)를 붙인 판 (840×384):
+     ```markdown
+     <img src="https://raw.githubusercontent.com/<아이디>/github_blackhole/output/blackhole_galaxy.gif" width="100%" alt="github blackhole">
+     ```
 
 끝. 비공개 저장소·비공개 contribution까지 반영하고 싶으면 [4장](#4-깃허브-프로필에-달기-깃꾸)의 토큰 설정을, PC 배경화면은 [6장](#6-설치와-실행)(리눅스는 [6.1](#61-리눅스-우분투-2404-gnome))을 보면 된다.
 
@@ -184,12 +189,12 @@
 
 ## 4. 깃허브 프로필에 달기 (깃꾸)
 
-GitHub Actions가 6시간마다 블랙홀 GIF(840×300, 약 1~1.5MB)를 새로 만들어 이 저장소의 `output` 브랜치에 올린다. 깃허브 조회가 하나라도 실패하면 그 회차는 실패로 끝나고 아무것도 올리지 않는다 (기본색 그림으로 덮지 않고 지난번 결과가 그대로 남음).
+GitHub Actions가 6시간마다 블랙홀 GIF를 두 가지 판으로 새로 만들어 이 저장소의 `output` 브랜치에 올린다. 블랙홀만 있는 `blackhole.gif`(840×300, 약 1~1.5MB)와, 그 아래에 은하수 띠를 붙인 `blackhole_galaxy.gif`(840×384)다. 은하수 띠는 배경화면의 것([2.5](#25-은하수-띠-windows-배경화면))과 같다. 잔디 1년치가 별로 깔리고, 스트릭이 7일 이상이면 오늘 별 둘레를 위성이 돈다 (GIF 한 바퀴에 한 바퀴라 끊김 없이 반복). 사건 효과는 GIF에 넣지 않는다. 깃허브 조회가 하나라도 실패하면 그 회차는 실패로 끝나고 아무것도 올리지 않는다 (기본색 그림으로 덮지 않고 지난번 결과가 그대로 남음).
 색과 크기 기준은 배경화면과 같다. 강착원반이 도는 모습이 끊김 없이 반복된다.
 아이디는 저장소 주인으로 자동으로 정해지므로 Fork하면 그대로 내 블랙홀이 된다.
 
 1. 이 저장소 **Actions** 탭에서 `profile blackhole` 워크플로를 한 번 수동 실행(Run workflow)한다. 이후로는 자동으로 돈다. (Fork한 저장소는 Actions를 먼저 켜야 한다)
-2. 프로필 저장소(`<아이디>/<아이디>`)의 `README.md`에 아래를 붙인다.
+2. 프로필 저장소(`<아이디>/<아이디>`)의 `README.md`에 아래를 붙인다. 은하수 띠 판을 쓰려면 `blackhole.gif`를 `blackhole_galaxy.gif`로 바꾼다.
    ```markdown
    <p align="center">
      <img src="https://raw.githubusercontent.com/<아이디>/github_blackhole/output/blackhole.gif" width="100%" alt="github blackhole">
@@ -203,6 +208,7 @@ GitHub Actions가 6시간마다 블랙홀 GIF(840×300, 약 1~1.5MB)를 새로 �
 
 ```powershell
 python tools/make_profile.py --lang Python:3,Kotlin:2 --contrib 40 --out dist/blackhole.gif
+python tools/make_profile.py --out dist/blackhole.gif --galaxy-out dist/blackhole_galaxy.gif   # 두 판을 한 번에 (은하수 띠 판은 C++ 판 필요)
 ```
 
 | 옵션 | 기본값 | 설명 |

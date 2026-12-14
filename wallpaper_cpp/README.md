@@ -290,7 +290,7 @@ src/
    ├─ state_source.*           상태 JSON 읽기 (state.json 파일·JSON 문자열)
    ├─ hole_controller.*        목표로 부드럽게 바꾸기, 다시 구울 값 정하기 (blackhole.py HoleController)
    ├─ effects.*                사건 효과 → 빛 점 목록 (effects.py HoleEffects)
-   ├─ galaxy_band.*            은하수 띠: 잔디 → 멈춰 있는 띠 그림, 사건 → 띠 빛 점 (Windows 판만)
+   ├─ galaxy_band.*            은하수 띠: 잔디 → 멈춰 있는 띠 그림, 사건 → 띠 빛 점 (Windows 배경화면, 프로필 GIF 은하수 판)
    └─ quality.*                품질 단계
 linux/                         리눅스 빌드 (blackhole_linux: GNOME 배경화면, GLES 스냅숏 도구)
 tests/check_parity.py          Python 판과 배열·목록을 수치로 비교 (빛 길 표, 원반 무늬, 사건 효과, 깃허브 값 계산). CI 가 돌림

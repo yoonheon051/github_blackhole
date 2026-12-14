@@ -55,6 +55,7 @@ public:
 
     void Trigger(const std::string& kind, int n, double now);
     void SetSatellite(bool on) { satellite_ = on; }
+    void SetSatellitePeriod(double seconds) { satPeriod_ = seconds > 0 ? seconds : 10.0; }   // 프로필 GIF: 한 바퀴 = 반복 길이
     void Clear() { items_.clear(); }
     Pace Activity(double now);   // 끝난 효과는 여기서 지움
 
@@ -70,6 +71,7 @@ private:
     };
     std::vector<Item> items_;
     bool satellite_ = false;
+    double satPeriod_ = 10.0;
     std::mt19937 rng_{std::random_device{}()};
 };
 

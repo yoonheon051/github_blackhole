@@ -1,4 +1,5 @@
 # 깃허브 프로필(README)용 블랙홀 GIF 를 주기적으로 다시 만들어 output 브랜치에 올림
+# - 두 가지 판: blackhole.gif (블랙홀만), blackhole_galaxy.gif (아래에 은하수 띠 = 잔디 1년치). 프로필에서 골라 씀
 # - 색: 최근 7일 동안 내가 contribution 을 남긴 저장소의 주 언어, 크기: 최근 7일 contribution 수
 # - 저장소 Settings → Secrets 에 BLACKHOLE_TOKEN(PAT)을 넣으면 비공개 저장소·contribution 까지 반영.
 #   없으면 기본 토큰으로 공개 정보만 봄
@@ -49,9 +50,10 @@ jobs:
           HAS_PAT: ${{ secrets.BLACKHOLE_TOKEN != '' }}
         run: |
           if [ "$HAS_PAT" = "true" ]; then
-            python tools/make_profile.py --out dist/blackhole.gif            # 본인 기준 (비공개 포함)
+            python tools/make_profile.py --out dist/blackhole.gif --galaxy-out dist/blackhole_galaxy.gif   # 본인 기준 (비공개 포함)
           else
-            python tools/make_profile.py --login "${{ github.repository_owner }}" --out dist/blackhole.gif
+            python tools/make_profile.py --login "${{ github.repository_owner }}" --out dist/blackhole.gif \
+              --galaxy-out dist/blackhole_galaxy.gif
           fi
 
       - name: output 브랜치에 올리기

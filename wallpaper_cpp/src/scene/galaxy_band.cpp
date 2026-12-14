@@ -422,8 +422,8 @@ void BandEffects::Build(double now, float aspect, float tx, float ty, const Pale
         }
         }
     }
-    if (satellite_) {   // 스트릭이 길면 오늘 별 둘레를 도는 위성 (10초에 한 바퀴)
-        const float a = 2 * kPi * static_cast<float>(std::fmod(now / 10.0, 1.0));
+    if (satellite_) {   // 스트릭이 길면 오늘 별 둘레를 도는 위성 (기본 10초에 한 바퀴)
+        const float a = 2 * kPi * static_cast<float>(std::fmod(now / satPeriod_, 1.0));
         for (int k = 0; k < 5; ++k) {
             const float b = a - k * 0.1f;
             splat(tx + 0.2f * std::cos(b), ty + 0.12f * std::sin(b), k ? 0.014f : 0.018f, k ? 0.5f * (1 - k / 5.0f) : 0.95f,

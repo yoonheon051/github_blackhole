@@ -1,6 +1,10 @@
 // 깃허브 프로필 GIF 의 프레임을 GLES 로 그림 (tools/make_profile.py 가 불러 씀)
 //   blackhole_profile_frames --out frames.rgb [--width 840] [--height 300] [--fps 12] [--seconds 5]
 //       [--lang Python:0.6,Kotlin:0.4] [--contrib 40] [--frames n]
+//       [--band [--band-height 84] [--calendar 파일 | --fake-calendar] [--streak N] [--idle H]]
+// --band: 아래에 은하수 띠(잔디 1년치)를 붙인 판. 결과 높이 = 세로 + 띠 높이.
+//   --calendar 파일: 첫 줄 시작 날짜(YYYY-MM-DD), 그다음 하루씩 contribution 수 (공백·줄바꿈으로 나눔)
+//   스트릭 7일 이상이면 오늘 별 둘레를 위성이 돎 (한 바퀴 = 반복 길이라 이음매 없음)
 // 결과: 프레임 n 장(기본 round(fps × seconds), 최소 2. --frames 로 정할 수 있음)의 RGB 바이트를 위에서 아래 순서로 이어 붙인 파일.
 // 그림 구성은 make_profile.py 의 Python 판과 같음:
 //   - 블랙홀 = int(세로 × 1.9) 짝수 px (원반 선이 화면 양옆까지 뻗게), 크기 비율 = contribution 크기 × 0.72
@@ -16,17 +20,55 @@
 #include <string>
 #include <vector>
 
+#include <fstream>
+
 #include "egl_offscreen.h"
+#include "github/github_calc.h"
 #include "gles/gles_renderer.h"
 #include "physics/constants.h"
+#include "scene/galaxy_band.h"
 #include "scene/palette.h"
 
 using namespace bh;
 
+namespace {
+
+// 은하수 띠 달력 파일 읽기 (첫 줄 날짜, 그다음 수). 실패하면 false
+bool ReadCalendar(const std::string& path, GithubState& s) {
+    std::ifstream in(path);
+    std::string date;
+    if (!(in >> date)) return false;
+    const auto start = IsoToDay(date);
+    if (!start) return false;
+    s.calendarStart = *start;
+    s.calendar.clear();
+    for (int c; in >> c && s.calendar.size() < 400;) s.calendar.push_back(std::max(c, 0));
+    return !s.calendar.empty();
+}
+
+// 빛 점 하나를 RGB 프레임에 더함 (px 단위)
+void AddSplat(std::vector<float>& acc, int w, int h, float x, float y, float sigma, float amp, const float* c) {
+    const int x0 = std::max(0, static_cast<int>(x - 3 * sigma)), x1 = std::min(w - 1, static_cast<int>(x + 3 * sigma) + 1);
+    const int y0 = std::max(0, static_cast<int>(y - 3 * sigma)), y1 = std::min(h - 1, static_cast<int>(y + 3 * sigma) + 1);
+    const float k = 1 / (2 * sigma * sigma);
+    for (int py = y0; py <= y1; ++py) {
+        for (int px = x0; px <= x1; ++px) {
+            const float g = amp * std::exp(-((px - x) * (px - x) + (py - y) * (py - y)) * k);
+            float* p = &acc[(static_cast<size_t>(py) * w + px) * 3];
+            p[0] += g * c[0];
+            p[1] += g * c[1];
+            p[2] += g * c[2];
+        }
+    }
+}
+
+}  // namespace
+
 int main(int argc, char** argv) {
-    std::string out, lang;
-    int W = 840, H = 300, fps = 12, contrib = 0, frames = 0;
-    double seconds = 5.0;
+    std::string out, lang, calendarPath;
+    int W = 840, H = 300, fps = 12, contrib = 0, frames = 0, bandH = 84, streak = 0;
+    double seconds = 5.0, idle = 0;
+    bool band = false, fakeCalendar = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -38,19 +80,47 @@ int main(int argc, char** argv) {
         else if (a == "--lang") lang = next();
         else if (a == "--contrib") contrib = std::atoi(next().c_str());
         else if (a == "--frames") frames = std::atoi(next().c_str());
+        else if (a == "--band") band = true;
+        else if (a == "--band-height") bandH = std::atoi(next().c_str());
+        else if (a == "--calendar") calendarPath = next();
+        else if (a == "--fake-calendar") fakeCalendar = true;
+        else if (a == "--streak") streak = std::atoi(next().c_str());
+        else if (a == "--idle") idle = std::atof(next().c_str());
         else {
             std::fprintf(stderr, "모르는 옵션: %s\n", a.c_str());
             return 2;
         }
     }
     if (out.empty() || W < 16 || H < 16 || W > 8192 || H > 8192 || fps < 1 || fps > 60 ||
-        !std::isfinite(seconds) || seconds <= 0 || seconds > 60 || frames < 0 || frames > 3600) {
+        !std::isfinite(seconds) || seconds <= 0 || seconds > 60 || frames < 0 || frames > 3600 ||
+        (band && (bandH < 16 || bandH > 1024)) || !std::isfinite(idle)) {
         std::fprintf(stderr, "--out <파일> 이 필요하고, 크기·fps·seconds 가 맞는 범위여야 함\n");
         return 2;
     }
 
+    // 은하수 띠: 블랙홀 그림 아래로 띠 높이만큼 더 잘라 오고(우주 배경이 이어짐), 거기에 띠를 더함
+    GithubState gs;
+    if (band) {
+        if (!calendarPath.empty() && !ReadCalendar(calendarPath, gs)) {
+            std::fprintf(stderr, "달력 파일을 읽지 못함: %s\n", calendarPath.c_str());
+            return 1;
+        }
+        if (gs.calendar.empty()) {
+            if (!fakeCalendar) {
+                std::fprintf(stderr, "--band 에는 --calendar 나 --fake-calendar 가 필요함\n");
+                return 2;
+            }
+            const int td = LocalToday(), start = td - ((td + 4) % 7) - 52 * 7;
+            gs.calendarStart = start;
+            gs.calendar = DemoCalendar(td - start + 1, 7);
+        }
+        gs.streak = std::max(streak, 0);
+        gs.idleH = static_cast<float>(std::max(idle, 0.0));
+        gs.langs = ParseLangs(lang);
+    }
+    const int outH = band ? H + bandH : H;
     const int size = static_cast<int>(H * 1.9) / 2 * 2;
-    const int cw = std::max(W, size), ch = std::max(H, size);
+    const int cw = std::max(W, size), ch = std::max({H, size, band ? H + 2 * bandH : 0});
     const float scale = ContribToScale(contrib) * 0.72f;
     const Palette palette = MakePalette(ParseLangs(lang));
 
@@ -75,8 +145,26 @@ int main(int argc, char** argv) {
         return 1;
     }
     const int n = frames > 0 ? frames : std::max(2, static_cast<int>(std::lround(fps * seconds)));
-    const int ox = (cw - W) / 2, oy = (ch - H) / 2;
-    std::vector<unsigned char> rgb(static_cast<size_t>(W) * H * 3);
+    const int ox = (cw - W) / 2, oy = (ch - H) / 2;   // 블랙홀은 위쪽 세로 H 의 가운데 그대로
+    std::vector<unsigned char> rgb(static_cast<size_t>(W) * outH * 3);
+    std::vector<uint32_t> bandPx;   // 멈춰 있는 띠 (BGRA, 더할 빛)
+    BandEffects bandFx;
+    BandLook look;
+    float todayX = 0, todayY = 0;
+    std::vector<FxSplat> splats;
+    std::vector<float> acc;
+    if (band) {
+        look = MakeBandLook(gs);
+        bandPx.resize(static_cast<size_t>(W) * bandH);
+        PaintBand(look, W, bandH, bandPx.data(), static_cast<size_t>(W));
+        float u = 1, v = 0.5f;
+        BandTodayPos(look, u, v);
+        todayX = u * W / bandH;
+        todayY = v;
+        bandFx.SetSatellite(gs.streak >= 7);
+        bandFx.SetSatellitePeriod(seconds);
+        acc.resize(static_cast<size_t>(W) * bandH * 3);
+    }
     bool ok = true;
     for (int i = 0; i < n && ok; ++i) {
         const double t = static_cast<double>(i) / n * seconds;
@@ -86,13 +174,30 @@ int main(int argc, char** argv) {
         const std::vector<uint32_t> b = r.ReadPixelsBgra();
         const double k = t / seconds;   // make_profile.py: (1 - k) × 한 바퀴 뒤 + k × 지금
         unsigned char* p = rgb.data();
-        for (int y = 0; y < H; ++y) {
+        if (band) {   // 띠 = 멈춰 있는 그림 + 위성 (블랙홀처럼 섞지 않아도 한 바퀴 = 반복 길이라 이어짐)
+            for (size_t j = 0; j < bandPx.size(); ++j) {
+                const uint32_t v = bandPx[j];
+                acc[j * 3 + 0] = ((v >> 16) & 255) / 255.0f;
+                acc[j * 3 + 1] = ((v >> 8) & 255) / 255.0f;
+                acc[j * 3 + 2] = (v & 255) / 255.0f;
+            }
+            bandFx.Build(t, static_cast<float>(W) / bandH, todayX, todayY, palette, splats);
+            for (const FxSplat& s : splats) {
+                const float c[3] = {s.r, s.g, s.b};
+                AddSplat(acc, W, bandH, s.x * bandH, s.y * bandH, std::max(s.sigma * bandH, 0.5f), s.amp, c);
+            }
+        }
+        for (int y = 0; y < outH; ++y) {
             const size_t row = static_cast<size_t>(y + oy) * cw + ox;
             for (int x = 0; x < W; ++x) {
                 const uint32_t pa = a[row + x], pb = b[row + x];
+                const float* add = y >= H ? &acc[(static_cast<size_t>(y - H) * W + x) * 3] : nullptr;
+                int ci = 0;
                 for (int sh : {16, 8, 0}) {   // BGRA → R, G, B
-                    const double v = (1 - k) * ((pa >> sh) & 255) + k * ((pb >> sh) & 255);
-                    *p++ = static_cast<unsigned char>(std::lround(v));
+                    double v = (1 - k) * ((pa >> sh) & 255) + k * ((pb >> sh) & 255);
+                    if (add) v += add[ci] * 255.0;
+                    ++ci;
+                    *p++ = static_cast<unsigned char>(std::lround(std::min(v, 255.0)));
                 }
             }
         }
@@ -104,6 +209,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    std::printf("프레임 %d 장 (%dx%d, 블랙홀 %dpx, %s, %.0fms)\n", n, W, H, size, egl.Renderer().c_str(), ms);
+    std::printf("프레임 %d 장 (%dx%d, 블랙홀 %dpx%s, %s, %.0fms)\n", n, W, outH, size,
+                band ? (", 은하수 띠 " + std::to_string(look.calendar.size()) + "일").c_str() : "", egl.Renderer().c_str(), ms);
     return 0;
 }
