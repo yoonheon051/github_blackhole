@@ -29,6 +29,7 @@ find_package(ZLIB REQUIRED)
 # Windows 판과 같이 쓰는 코드 (플랫폼과 무관) + GLES 렌더러
 add_library(bh_core STATIC
     ${BH_SRC}/physics/blackhole_model.cpp
+    ${BH_SRC}/physics/sky_lens.cpp
     ${BH_SRC}/physics/fft.cpp
     ${BH_SRC}/scene/palette.cpp
     ${BH_SRC}/scene/background.cpp

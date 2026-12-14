@@ -224,7 +224,7 @@ double KerrIsco(double a) {
     return 3 + z2 - std::sqrt((3 - z1) * (3 + z1 + 2 * z2));
 }
 
-HoleGeometry BakeGeometry(int size, double scale, double spin, const std::atomic<bool>* cancel) {
+HoleGeometry BakeGeometry(int size, double scale, double spin, const std::atomic<bool>* cancel, bool fullLens) {
     // 화면의 각 픽셀에서 빛을 거꾸로 쏘아 블랙홀 옆을 휘어 가는 길을 따라가고, 그 빛이 강착원반의 어디에 닿는지 계산
     // (render.py BlackHoleRenderer._build 를 그대로 옮김)
     const int n = size;
@@ -395,7 +395,7 @@ HoleGeometry BakeGeometry(int size, double scale, double spin, const std::atomic
             const size_t i = static_cast<size_t>(yy) * n + xx;
             const double dfl = Interp(T.bgrid, defl0, bSh[i]);
             const double win = std::hypot(pxv[i], pyv[i]) * scale;   // 그림 중심에서 거리 (가장자리 1)
-            const double fade = Smooth01((1.0 - win) / 0.45);
+            const double fade = fullLens ? 1.0 : Smooth01((1.0 - win) / 0.45);
             const double ratio = bSh[i] > B_CRIT * 1.01 ? 1.0 - LENS_A * dfl * fade / std::max(bSh[i], 1e-3) : 1.0;
             g.lensX[i] = static_cast<float>(c + (xx - c) * ratio);
             g.lensY[i] = static_cast<float>(c + (yy - c) * ratio);

@@ -47,8 +47,10 @@ struct alignas(16) BackgroundConstants {
     float spots[kMaxSpots][4];
     float bands[kMaxBands][4];       // 왼쪽 위 끝 x, y, 길이 방향 cos, sin
     int32_t bandRow[kMaxBands][4];   // gBandTex 시작 줄, 길이, 두께
+    float lensHoles[kMaxSpots][4];   // 화면 전체 렌즈: 블랙홀 중심 x, y (픽셀 번호), 1/(충돌 변수 1 의 px), 켜짐 1
 };
-static_assert(sizeof(BackgroundConstants) == 32 + 16 * kMaxSpots + 32 * kMaxBands, "HLSL cbuffer 와 크기가 달라짐");
+static_assert(sizeof(BackgroundConstants) == 32 + 32 * kMaxSpots + 32 * kMaxBands, "HLSL cbuffer 와 크기가 달라짐");
+constexpr int kLensTableSize = 2048;   // gLensTable 칸 수 (u = B_CRIT / b 를 0~1 에 고르게)
 
 // band.hlsl 의 cbuffer BandCB
 struct alignas(16) BandConstants {
@@ -159,7 +161,7 @@ bool Renderer::Init(Gpu& gpu, const std::vector<HoleLayout>& holes, const SceneP
     rd.DepthClipEnable = TRUE;
     dev->CreateRasterizerState(&rd, &raster_);
 
-    if (!CreateDiskTexture() || !CreateBackground() || !CreateEffects() || !CreateBand()) return false;
+    if (!CreateDiskTexture() || !CreateBackground() || !CreateEffects() || !CreateBand() || !CreateLensTable()) return false;
     tint_ = PaletteAverage(scene_.palette);
     UploadBackgroundConstants();
 
@@ -168,7 +170,7 @@ bool Renderer::Init(Gpu& gpu, const std::vector<HoleLayout>& holes, const SceneP
         auto it = std::find_if(geoms_.begin(), geoms_.end(), [&](const Geometry& g) { return g.size == hl.size; });
         if (it == geoms_.end()) {
             const auto t0 = std::chrono::steady_clock::now();
-            const phys::HoleGeometry baked = phys::BakeGeometry(hl.size, scene_.scale, scene_.kerr);
+            const phys::HoleGeometry baked = phys::BakeGeometry(hl.size, scene_.scale, scene_.kerr, nullptr, scene_.fullLens);
             Log(L"블랙홀 굽기: %dpx, 크기 %.2f, 자전 %.2f → %.0fms", hl.size, scene_.scale, scene_.kerr,
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
             Geometry g;
@@ -180,6 +182,46 @@ bool Renderer::Init(Gpu& gpu, const std::vector<HoleLayout>& holes, const SceneP
     }
     InvalidateAll();
     return true;
+}
+
+bool Renderer::CreateLensTable() {
+    if (!scene_.fullLens || blackBg_) return true;
+    skyLens_ = std::make_unique<phys::SkyLens>();
+    const std::vector<float> t = skyLens_->FactorTable(kLensTableSize);
+    HRESULT hr = MakeTexture(gpu_->device(), kLensTableSize, 1, 1, DXGI_FORMAT_R32_FLOAT, t.data(),
+                             kLensTableSize * sizeof(float), lensTableSrv_);
+    if (FAILED(hr)) LogHr(L"렌즈 표 만들기", hr);
+    return SUCCEEDED(hr);
+}
+
+double Renderer::LensPxPerB(const HoleLayout& hl) const {
+    return (hl.size - 1) / 2.0 * scene_.scale * (phys::HORIZON / phys::B_CRIT);   // BakeGeometry 와 같은 눈금
+}
+
+void Renderer::LensSplats(std::vector<std::vector<FxSplat>>& perBand) const {
+    if (!skyLens_ || holes_.empty()) return;
+    for (size_t k = 0; k < perBand.size() && k < bands_.size(); ++k) {
+        const BandLayout& b = bands_[k];
+        const float unit = static_cast<float>(b.FxUnit()), c = std::cos(b.angle), s = std::sin(b.angle);
+        for (FxSplat& sp : perBand[k]) {
+            // 띠 자기 좌표(움직이는 빛 단위) → 그림판 px → 가장 가까운 블랙홀의 렌즈로 옮김 → 다시 띠 좌표
+            const double lx = sp.x * unit, ly = sp.y * unit;
+            const double px = b.x + lx * c - ly * s, py = b.y + lx * s + ly * c;
+            const HoleLayout* best = &holes_[0];
+            double bd = 1e300;
+            for (const auto& hl : holes_) {
+                const double d = std::hypot(px - (hl.cx - 0.5), py - (hl.cy - 0.5));
+                if (d < bd) { bd = d; best = &hl; }
+            }
+            const double ppb = LensPxPerB(*best), beta = bd / ppb;
+            if (beta < 1e-9) continue;
+            const double kk = skyLens_->ImageB(beta) / beta;
+            const double qx = (best->cx - 0.5) + (px - (best->cx - 0.5)) * kk - b.x;
+            const double qy = (best->cy - 0.5) + (py - (best->cy - 0.5)) * kk - b.y;
+            sp.x = static_cast<float>((qx * c + qy * s) / unit);
+            sp.y = static_cast<float>((-qx * s + qy * c) / unit);
+        }
+    }
 }
 
 bool Renderer::CreateDiskTexture() {
@@ -333,9 +375,15 @@ void Renderer::SetBandLook(const BandLook& look) {
     InvalidateAll();
 }
 
-void Renderer::SetBandEffects(const std::vector<std::vector<FxSplat>>& perBand, bool redraw) {
+void Renderer::SetBandEffects(const std::vector<std::vector<FxSplat>>& perBandIn, bool redraw) {
     bandRedraw_ = redraw && !bands_.empty();
     if (!bandRedraw_) return;
+    std::vector<std::vector<FxSplat>> lensed;
+    if (skyLens_) {
+        lensed = perBandIn;
+        LensSplats(lensed);
+    }
+    const auto& perBand = skyLens_ ? lensed : perBandIn;
     size_t total = 0;
     for (size_t k = 0; k < bands_.size(); ++k) {
         bandFirst_[k] = static_cast<UINT>(total);
@@ -384,6 +432,10 @@ bool Renderer::ReplaceGeometry(const std::vector<phys::HoleGeometry>& baked, flo
     geoms_ = std::move(next);   // 예전 텍스처는 여기서 놓아줌
     scene_.scale = scale;
     scene_.kerr = kerr;
+    if (scene_.fullLens) {   // 화면 전체 렌즈도 새 크기로
+        UploadBackgroundConstants();
+        InvalidateAll();
+    }
     return true;
 }
 
@@ -417,6 +469,12 @@ void Renderer::UploadBackgroundConstants() {
             bc.spots[k][0] = spots[k].cx;
             bc.spots[k][1] = spots[k].cy;
             bc.spots[k][2] = 1.0f / std::max(spots[k].radius * kGlowReach, 1e-3f);
+            if (skyLens_ && k < holes_.size()) {
+                bc.lensHoles[k][0] = holes_[k].cx - 0.5f;   // 정사각형 가운데 = 왼쪽 위 + (한 변 − 1)/2
+                bc.lensHoles[k][1] = holes_[k].cy - 0.5f;
+                bc.lensHoles[k][2] = static_cast<float>(1.0 / LensPxPerB(holes_[k]));
+                bc.lensHoles[k][3] = 1.0f;
+            }
         }
         bc.bandCount = static_cast<uint32_t>(bands_.size());
         for (uint32_t k = 0; k < bc.bandCount; ++k) {
@@ -463,6 +521,8 @@ std::vector<RECT> Renderer::Draw(double tw, const std::vector<bool>& visible) {
     ctx->PSSetConstantBuffers(1, 1, &bgcb);
     ID3D11ShaderResourceView* bandTex = bandSrv_.Get();
     ctx->PSSetShaderResources(6, 1, &bandTex);
+    ID3D11ShaderResourceView* lensTable = lensTableSrv_.Get();   // 없으면 null (셰이더가 읽지 않음)
+    ctx->PSSetShaderResources(8, 1, &lensTable);
     std::vector<RECT> dirty;
     const bool full = fullRedrawLeft_ > 0;
     auto bandVisible = [&](size_t k) { return k >= visible.size() || visible[k]; };
@@ -514,7 +574,7 @@ std::vector<RECT> Renderer::Draw(double tw, const std::vector<bool>& visible) {
         hc.originX = x0;
         hc.originY = y0;
         hc.size = static_cast<uint32_t>(hl.size);
-        hc.blackBg = blackBg_ ? 1u : 0u;
+        hc.blackBg = (blackBg_ ? 1u : 0u) | (skyLens_ ? 2u : 0u);   // 2: 화면 전체 렌즈 (정사각형 밖 하늘도 읽음)
         for (uint32_t k = 0; k < hc.count; ++k) {
             std::memcpy(hc.palette[k], scene_.palette[k].color.data(), sizeof(float) * 3);
             hc.palette[k][3] = scene_.palette[k].weight;

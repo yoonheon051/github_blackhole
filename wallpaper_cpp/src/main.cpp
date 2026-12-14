@@ -22,6 +22,7 @@
 //       바탕화면 전체(배경 + 블랙홀 + 작업표시줄 위 은하수 띠)를 BMP 로 (띠 확인용. 달력이 없으면 가짜 잔디)
 //   --no-band         은하수 띠를 그리지 않음
 //   --flat-band       은하수 띠를 비스듬한 은하수 대신 작업표시줄 위 얇은 띠로
+//   --no-einstein     비스듬한 은하수를 블랙홀 바로 뒤로 옮기지 않고, 렌즈도 블랙홀 둘레에만 (아인슈타인 고리 없음)
 // 끄기: Ctrl+Alt+Q
 #include <windows.h>
 #include <shellapi.h>
@@ -87,6 +88,9 @@ struct Options {
     bool fakeCalendar = false;   // --fake-calendar
     bool band = true;            // --no-band 이면 false
     bool diagonal = true;        // --flat-band 이면 false (작업표시줄 위 얇은 띠)
+    bool einstein = true;        // --no-einstein 이면 false
+    // 비스듬한 은하수가 블랙홀 바로 뒤를 지나고 렌즈를 화면 전체에 (아인슈타인 고리)
+    bool FullLens() const { return band && diagonal && einstein; }
 };
 
 std::string Narrow(const wchar_t* w) {
@@ -149,6 +153,7 @@ Options ParseOptions() {
         else if (a == L"--fake-calendar") o.fakeCalendar = true;
         else if (a == L"--no-band") o.band = false;
         else if (a == L"--flat-band") o.diagonal = false;
+        else if (a == L"--no-einstein") o.einstein = false;
     }
     LocalFree(argv);
     return o;
@@ -218,6 +223,7 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
     if (desk) {
         holes = {{opt.deskW / 2, opt.deskH / 2, static_cast<int>(opt.deskH * kSizeRatio) / 2 * 2}};
         if (opt.band) bands.push_back(MakeBandLayout(0, opt.deskW, opt.deskH, opt.deskH - opt.taskbar, opt.diagonal));
+        if (opt.FullLens() && !bands.empty()) BandThrough(bands[0], holes[0].cx - 0.5f, holes[0].cy - 0.5f);
         if (state.calendar.empty() || opt.fakeCalendar) {
             const int td = LocalToday(), start = td - ((td + 4) % 7) - 52 * 7;
             state.calendarStart = start;
@@ -225,7 +231,9 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
             Log(L"스냅숏: 가짜 잔디로 그림");
         }
     }
-    if (!r.Init(gpu, holes, scene.params, opt.snapBlack, bands)) return 1;
+    SceneParams params = scene.params;
+    params.fullLens = desk && opt.FullLens();   // 블랙홀 하나 비교용 스냅숏은 Python 판과 같게 (렌즈는 정사각형 안만)
+    if (!r.Init(gpu, holes, params, opt.snapBlack, bands)) return 1;
     const BandLook look = MakeBandLook(state, opt.diagonal);
     r.SetBandLook(look);
     if (!bands.empty()) {   // 띠의 움직이는 빛: 0초에 사건 → t 초 모습
@@ -417,11 +425,12 @@ void PollState(Live& lv, double now) {
 }
 
 // 워커 스레드 하나에서 낮은 우선순위로 굽기 (화면 그리기를 방해하지 않게)
-std::future<std::vector<phys::HoleGeometry>> BakeInBackground(std::vector<int> sizes, float scale, float kerr) {
-    std::packaged_task<std::vector<phys::HoleGeometry>()> task([sizes, scale, kerr] {
+std::future<std::vector<phys::HoleGeometry>> BakeInBackground(std::vector<int> sizes, float scale, float kerr,
+                                                              bool fullLens) {
+    std::packaged_task<std::vector<phys::HoleGeometry>()> task([sizes, scale, kerr, fullLens] {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
         std::vector<phys::HoleGeometry> out;
-        for (int size : sizes) out.push_back(phys::BakeGeometry(size, scale, kerr));
+        for (int size : sizes) out.push_back(phys::BakeGeometry(size, scale, kerr, nullptr, fullLens));
         return out;
     });
     auto fut = task.get_future();
@@ -446,6 +455,7 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
         if (!win.CreateTopLevel(W, H)) return End::Fail;
         holes.push_back({W / 2, H / 2, static_cast<int>(H * kSizeRatio) / 2 * 2});
         bands.push_back(MakeBandLayout(0, W, H, H - 8, opt.diagonal));
+        if (opt.FullLens()) BandThrough(bands.back(), holes.back().cx - 0.5f, holes.back().cy - 0.5f);
     } else {
         RECT rc{};
         GetClientRect(host, &rc);
@@ -462,6 +472,8 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
             // 은하수 띠: 작업표시줄 바로 위 (작업 영역을 못 읽으면 모니터 아래 끝)
             const LONG workBottom = i < work.size() ? work[i].bottom : m.bottom;
             bands.push_back(MakeBandLayout(m.left - origin.x, m.right - m.left, mh, workBottom - origin.y, opt.diagonal));
+            // 아인슈타인 고리: 띠 가운데 줄이 이 모니터의 블랙홀 중심을 지나게
+            if (opt.FullLens()) BandThrough(bands.back(), holes.back().cx - 0.5f, holes.back().cy - 0.5f);
         }
         if (!win.CreateChild(host, W, H, opt.layered)) return End::Fail;
     }
@@ -475,7 +487,7 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
     }
     Renderer renderer;
     const double t0 = clock.Now();
-    SceneParams params{ctrl.palette(), ctrl.dim(), lv.bakedScale, lv.bakedKerr};
+    SceneParams params{ctrl.palette(), ctrl.dim(), lv.bakedScale, lv.bakedKerr, opt.FullLens()};
     if (!opt.band) bands.clear();
     if (!renderer.Init(gpu, holes, params, false, bands)) {
         why = L"렌더러 준비 실패";
@@ -598,7 +610,7 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
             }
         } else if (ctrl.NextBake(lv.bakedScale, lv.bakedKerr, bakingScale, bakingKerr)) {
             bakeStart = now;
-            baking = BakeInBackground(renderer.GeometrySizes(), bakingScale, bakingKerr);
+            baking = BakeInBackground(renderer.GeometrySizes(), bakingScale, bakingKerr, opt.FullLens());
         }
 
         // 색·밝기 (가벼움), 배경 빛 (화면 전체를 다시 칠하니 0.4초에 한 번만)

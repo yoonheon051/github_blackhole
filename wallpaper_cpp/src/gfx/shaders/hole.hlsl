@@ -54,13 +54,22 @@ float DiskTexture(float dPhi, float dOm, int row) {
 
 float3 LensedBackground(int2 p) {
     // 블랙홀 근처 배경 별빛을 휘게 (render.py BlackHoleRenderer.lens: 4점 선형 보간)
-    if (gBlackBg) return 0;
+    if (gBlackBg & 1) return 0;
+    uint2 dims = SpaceSize();
+    if (gBlackBg & 2) {
+        // 화면 전체 렌즈: 정사각형 밖 하늘도 읽음 (거울처럼 접어서). 빛은 휘지 않은 제자리에 (정사각형 밖 배경과 같게)
+        float2 s = float2(gOrigin) + gLens.Load(int3(p, 0));
+        float2 period = 2.0 * float2(dims);
+        s = s - period * floor(s / period);
+        s = s >= float2(dims) ? period - s - 1 : s;
+        float2 here = float2(gOrigin + p);
+        return saturate(SpaceRawAt(s, dims) + SpotGlow(here) * gTint.rgb);
+    }
     float n = (float)gSize;
     float2 l = clamp(gLens.Load(int3(p, 0)), 0, n - 1.001);
     int2 q = int2(l);
     float2 f = l - q;
     int2 o = gOrigin + q;   // 그림판 밖은 검정 (render.py 와 같음)
-    uint2 dims = SpaceSize();
     float3 c00 = SpaceRaw(o, dims), c10 = SpaceRaw(o + int2(1, 0), dims);
     float3 c01 = SpaceRaw(o + int2(0, 1), dims), c11 = SpaceRaw(o + int2(1, 1), dims);
     float3 raw = c00 * (1 - f.x) * (1 - f.y) + c10 * f.x * (1 - f.y) + c01 * (1 - f.x) * f.y + c11 * f.x * f.y;
