@@ -60,6 +60,8 @@ exe 는 `wallpaper_cpp\bin\blackhole.exe`(릴리스에서 받았거나 빌드 �
 | `--snapshot a.bmp [--size 864] [--t 1.3] [--black] [--dump-geometry]` | 블랙홀 하나를 BMP 로 저장하고 끝 (비교용) |
 | `--fx commit:3,merge:1` (스냅숏과 같이) | 0초에 사건을 일으키고 t 초 뒤 효과까지 그림. `--today 12` 면 오늘의 빛도 |
 | `--fx-rand 파일` (스냅숏과 같이) | 효과 모양을 정하는 난수를 Python 이 뽑은 값(한 줄에 하나)으로 → 같은 모양 (비교용) |
+| `--snapshot a.bmp --desktop 1920x1080 [--taskbar 48] [--fake-calendar]` | 바탕화면 전체(배경 + 블랙홀 + 은하수 띠)를 BMP 로. `--fx` 를 같이 주면 띠 사건 효과도. 잔디를 아직 모르면 가짜 잔디 |
+| `--no-band` | 은하수 띠를 그리지 않음 |
 
 기록: `%LOCALAPPDATA%\github_blackhole\blackhole_cpp.log` (1분마다 CPU 사용량도 남김)
 
@@ -130,6 +132,37 @@ python wallpaper_cpp\tests\compare_effects.py --out $env:TEMP\bh_fx --today 12 -
 
 차이는 거의 다 빛 점 가장자리 (Python 의 반 해상도 계단).
 
+## 은하수 띠 (8단계)
+
+<img src="../docs/galaxy_band.png" width="100%" alt="은하수 띠: 평소 모습과 사건 효과">
+
+잔디 1년치(53주 × 7일)를 작업표시줄 바로 위, 모니터 너비 전체에 얇은 별 띠로 깐다. 블랙홀 배경화면의 한 층이라 프로세스·창이 늘지 않는다 (`scene/galaxy_band.*`).
+
+| 깃허브 | 띠 |
+|---|---|
+| 하루 contribution | 별 하나. 0 이면 어두운 먼지(절반쯤만), 1~4단계(깃허브 잔디와 같은 4분위)면 희미한 별 → 밝은 별 → 둘레에 작은 별이 붙은 성단. 별 색은 흰빛에 언어 색을 조금 섞음 |
+| 활동이 많은 주 | 그 뒤로 언어 색 성운과 은은한 은하수 빛 |
+| 스트릭 | 이어진 날들을 별자리 선으로 (주마다 가장 밝은 별을 중심으로 잇고, 주의 중심끼리 차례로). 오래된 주일수록 흐림 |
+| 스트릭 7일 이상 | 오늘 별 둘레를 위성이 돎 (10초에 한 바퀴) |
+| 오래 쉼 | 블랙홀 원반과 같은 열기 값으로 별이 붉고 어두워짐 |
+| 커밋 | 띠 위쪽에서 오늘 별로 유성우가 떨어지고, 닿으면 반짝 (커밋 수만큼, 최대 6) |
+| PR 머지 | 오늘 별에서 초신성 → 퍼지는 껍질 → 언어 색 성운이 피었다 사라짐 (9초) |
+| 릴리스 | 혜성이 긴 꼬리를 끌며 띠를 가로지름 (8초) |
+| 새 저장소 | 먼지가 감겨 들어 고리 두른 행성이 생기고, 1분쯤 있다가 사라짐 |
+
+블랙홀 사건 효과(6단계)와 같이 일어난다. 잔디는 15분마다 하는 스트릭 확인과 같은 질의에서 받아 `state.json` 의 `calendar_start`·`calendar` 에 저장한다 (다른 판은 이 두 값을 모른 척함).
+
+가볍게 그리는 방법:
+- **멈춰 있는 부분은 가끔 한 번**: 별·성운·별자리는 잔디·스트릭·언어·열기(20칸)가 바뀔 때만 CPU 로 그려(1920×81 에 약 15ms) 텍스처로 올리고, 배경 셰이더가 우주 배경과 같이 읽는다. 블랙홀 렌즈에 비친 띠도 같이 휜다. 매 프레임 비용은 없다
+- **움직이는 부분만 빛 점으로**: 사건이 있으면 매 프레임, 위성만 돌면 초당 10번, 아무것도 없으면 띠를 다시 그리지 않는다 (`shaders/band.hlsl`, 픽셀 셰이더는 사건 효과와 같이 씀). 다시 그릴 때도 띠 + 그 위 띠 높이만큼만 `Present1` 에 알린다
+- 모니터가 가려지면 띠도 멈추고, 정지 그림 단계에서는 움직이는 부분을 끈다
+
+확인 (바탕화면 전체 스냅숏):
+
+```powershell
+& "$env:LOCALAPPDATA\github_blackhole\build_cpp\Release\blackhole.exe" --snapshot $env:TEMP\band.bmp --desktop 1920x1080 --fx merge:1 --t 1.0 --offline
+```
+
 ## Python 판과 같은 모습 유지
 
 - `src/physics/` 는 `render.py` 의 `_photon_table`·`_disk_textures`·`_build` 를 그대로 옮긴 것. 설정값은 `physics/constants.h`
@@ -161,6 +194,7 @@ python wallpaper_cpp\tests\compare_python.py --out $env:TEMP\bh_cmp --lang "Type
 - **잠들어서 기다림**: 고해상도 대기 타이머 + `MsgWaitForMultipleObjectsEx` (바쁜 루프 없음)
 - **셰이더는 빌드 때 컴파일**: 실행 중 d3dcompiler DLL 을 올리지 않음
 - **사건 효과는 있을 때만**: 빛 점 목록이 비면 효과 그리기를 건너뜀. 정지 그림 단계에서는 효과를 끔
+- **은하수 띠는 멈춰 있는 그림 + 가끔 빛 점**: 깃허브 값이 바뀔 때만 다시 그리고, 움직이는 게 없으면 띠 영역을 건드리지 않음 (8단계)
 
 ## 측정 (Intel Iris Xe + MX450 노트북, Windows 11 빌드 26300, 모니터 1920×1080 ×2)
 
@@ -244,7 +278,7 @@ src/
 ├─ gfx/
 │  ├─ gpu.*                    D3D11 장치(내장 GPU 우선 → WARP), 스왑체인, Present1, 오프스크린
 │  ├─ renderer.*               굽기 결과 업로드, 배경·블랙홀 그리기, 바뀐 곳 계산
-│  └─ shaders/                 fullscreen / background / hole / fx(사건 효과 빛 점) (HLSL)
+│  └─ shaders/                 fullscreen / background / hole / fx(사건 효과 빛 점) / band(은하수 띠 빛 점) (HLSL)
 ├─ gles/                       OpenGL ES 3.0 판 (리눅스·프로필 GIF)
 │  ├─ gles_renderer.*          renderer.* 를 GLES 로
 │  ├─ live_scene.*             상태 → 부드럽게 → 다시 굽기 → 효과 → 그리기
@@ -256,6 +290,7 @@ src/
    ├─ state_source.*           상태 JSON 읽기 (state.json 파일·JSON 문자열)
    ├─ hole_controller.*        목표로 부드럽게 바꾸기, 다시 구울 값 정하기 (blackhole.py HoleController)
    ├─ effects.*                사건 효과 → 빛 점 목록 (effects.py HoleEffects)
+   ├─ galaxy_band.*            은하수 띠: 잔디 → 멈춰 있는 띠 그림, 사건 → 띠 빛 점 (Windows 판만)
    └─ quality.*                품질 단계
 linux/                         리눅스 빌드 (blackhole_linux: GNOME 배경화면, GLES 스냅숏 도구)
 tests/check_parity.py          Python 판과 배열·목록을 수치로 비교 (빛 길 표, 원반 무늬, 사건 효과, 깃허브 값 계산). CI 가 돌림

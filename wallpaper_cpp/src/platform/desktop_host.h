@@ -12,6 +12,8 @@ HWND FindWallpaperHost();
 
 // 연결된 모니터들의 화면 좌표. 주 모니터가 맨 앞
 std::vector<RECT> ListMonitors();
+// 모니터마다 작업 영역 (작업표시줄을 뺀 곳). ListMonitors 와 같은 순서
+std::vector<RECT> ListWorkAreas();
 
 // 가상 화면(모든 모니터를 합친 영역)의 왼쪽 위. WorkerW 좌표 = 화면 좌표 - 이 값
 POINT VirtualOrigin();

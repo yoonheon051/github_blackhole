@@ -46,6 +46,10 @@ Decorate your GitHub profile and your PC wallpaper, all from one repo.
 
 <img src="docs/gallery/events.png" width="100%" alt="effects for commits, PR merges, releases and rest">
 
+### A year of contributions: the galaxy band (Windows wallpaper)
+
+<img src="docs/galaxy_band.png" width="100%" alt="galaxy band above the taskbar and its event effects">
+
 ## Make your own (3 steps)
 
 1. **Fork** this repo (keeping the name `github_blackhole` is recommended).
@@ -96,6 +100,8 @@ It also reacts to what you do on GitHub. Every minute it checks the `pushed_at` 
 Anything behind the hole is hidden by the shadow, and its lensed image sweeps over the top of the ring instead. Hot spots flicker each lap from Doppler beaming: bright and blue on the approaching (left) side, dim and red on the receding side, like the flares seen around Sgr A*. There are no jets: real black holes do launch them, but Gargantua is a quiet, low-accretion black hole without one.
 
 From 24 hours after your last active day, the disk slowly cools until it is a dim red at 7 days; any new event heats it right back up. A streak of consecutive active days makes it spin faster, up to 1.6x at 14 days, and spins up the hole itself (spin 0.75 at 14 days): the shadow shifts right and flattens on the approaching side, and the disk's inner edge moves closer. The shadow's edges match a real Kerr black hole; its shape in between is approximated. Each of today's contributions (up to 24) adds a speck of light that spirals in from the outer disk over about a minute, then reappears outside. Background starlight is lensed with the same light paths as the disk, stretching nearby stars into arcs and forming an Einstein ring.
+
+A thin galaxy band just above the taskbar shows your last year of contributions, one star per day. Days without contributions are faint dust; active days grow from dim stars to bright clusters using the same four levels as GitHub's graph. Busy weeks get a nebula in your language colors, the days of your current streak are joined into constellations, and stars cool to a dim red with the disk when you rest. With a streak of 7 days or more, a satellite circles today's star. Events show up there too: commits fall into today's star as a meteor shower, a merged PR sets off a supernova and a blooming nebula, a release sends a comet across the band, and a new repo forms a ringed planet. The still parts are drawn only when your GitHub values change, and the band is not redrawn while nothing moves, so it adds almost no load. Details in [wallpaper_cpp/README.md](wallpaper_cpp/README.md).
 
 The Windows wallpaper is a single `blackhole.exe` (C++ / Direct3D 11, GPU-rendered, about 2.5% of one CPU core). No Python or Visual Studio needed: download it from the [`wallpaper` release](../../releases/tag/wallpaper). On a fork, run the `wallpaper exe` workflow once from the Actions tab to get your own release.
 

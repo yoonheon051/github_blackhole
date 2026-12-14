@@ -176,10 +176,16 @@ std::string StateToJson(const GithubState& s, double savedAtUnix) {
     }
     std::snprintf(buf, sizeof(buf),
                   "}, \"contrib\": %d, \"streak\": %d, \"idle_h\": %.6f, \"today\": %d, \"date\": \"%s\", "
-                  "\"saved_at\": %.3f}",
+                  "\"saved_at\": %.3f",
                   s.contrib, s.streak, static_cast<double>(s.idleH), s.today, DayToIso(LocalToday()).c_str(),
                   savedAtUnix);
-    return js + buf;
+    js += buf;
+    if (!s.calendar.empty()) {   // 은하수 띠 (C++ 판만 씀. 다른 판은 이 두 값을 모른 척함)
+        js += ", \"calendar_start\": \"" + DayToIso(s.calendarStart) + "\", \"calendar\": [";
+        for (size_t i = 0; i < s.calendar.size(); ++i) js += (i ? "," : "") + std::to_string(s.calendar[i]);
+        js += "]";
+    }
+    return js + "}";
 }
 
 }  // namespace bh

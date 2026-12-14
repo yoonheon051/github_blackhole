@@ -187,6 +187,8 @@ void GithubTriggers::MainCheck() {
 
     std::optional<int> streak, today;
     std::optional<float> idle;
+    std::vector<int> calendar;
+    int calStart = 0;
     if (!(fixed_.streak && fixed_.idleH && fixed_.today)) {
         // 잔디 1년치 → 연속 작업 일수, 마지막 활동 뒤 지난 시간, 오늘 contribution
         static const char* kQuery =
@@ -218,6 +220,13 @@ void GithubTriggers::MainCheck() {
             streak = s;
             idle = ih;
             today = t;
+            // 은하수 띠: 깃허브 잔디처럼 53주 전 일요일부터 오늘까지 (질의는 1년까지라 맨 앞 며칠은 0일 수 있음)
+            const int start = td - ((td + 4) % 7) - 52 * 7;   // 1970-01-01 은 목요일 → (day+4)%7 = 0 이 일요일
+            calendar.assign(static_cast<size_t>(td - start + 1), 0);
+            for (const auto& dc : cal) {
+                if (dc.day >= start && dc.day <= td) calendar[static_cast<size_t>(dc.day - start)] = dc.count;
+            }
+            calStart = start;
         } else {
             errs.push_back("스트릭 확인 실패: " + (err.empty() ? std::string("응답 모양이 다름") : err));
         }
@@ -237,6 +246,11 @@ void GithubTriggers::MainCheck() {
             state_.idleH = h;
         }
         if (today && !fixed_.today) state_.today = *today;
+        if (!calendar.empty()) {
+            state_.calendarStart = calStart;
+            state_.calendar = std::move(calendar);
+            if (fixed_.today) state_.calendar.back() = *fixed_.today;
+        }
         state_.date = DayToIso(LocalToday());
         errMain_ = joined;
         ++version_;

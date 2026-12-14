@@ -23,6 +23,9 @@ struct GithubState {
     std::string error;
     std::string date;       // state.json 을 저장한 날 (오늘 contribution 이 오늘 것인지 볼 때)
     double savedAt = 0;     // 저장한 시각 (유닉스 초, state.json 의 saved_at)
+    // 잔디 1년치 (은하수 띠). calendar[i] = calendarStart + i 일의 contribution. 비어 있으면 아직 모름
+    int calendarStart = 0;  // 1970-01-01 부터 센 날 수
+    std::vector<int> calendar;
 };
 
 }  // namespace bh

@@ -24,6 +24,7 @@ set(SHADERS
     "hole.hlsl|PSMain|ps_5_0|hole_ps"
     "fx.hlsl|VSMain|vs_5_0|fx_vs"
     "fx.hlsl|PSMain|ps_5_0|fx_ps"
+    "band.hlsl|VSMain|vs_5_0|band_vs"
 )
 set(SHADER_HEADERS)
 foreach(entry IN LISTS SHADERS)
@@ -62,6 +63,7 @@ add_executable(blackhole_wallpaper WIN32
     src/scene/state_source.cpp
     src/scene/hole_controller.cpp
     src/scene/effects.cpp
+    src/scene/galaxy_band.cpp
     src/net/github_client.cpp
     src/github/contrib_languages.cpp
     src/github/github_calc.cpp
