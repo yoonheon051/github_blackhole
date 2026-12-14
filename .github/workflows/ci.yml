@@ -57,13 +57,17 @@ jobs:
             --renderer cpp --lang Python:3,Kotlin:1 --contrib 12 --fps 6 --seconds 1 --out out/profile.gif \
             --galaxy-out out/profile_galaxy.gif
           test -s out/profile.gif && test -s out/profile_galaxy.gif
+          test -s out/profile.webp && test -s out/profile_galaxy.webp
+          python -c "from PIL import Image; im = Image.open('out/profile_galaxy.webp'); assert im.n_frames == 6 and im.size == (1680, 768), (im.size, im.n_frames); g = Image.open('out/profile_galaxy.gif'); assert g.size == (840, 384), g.size; print(im.size, g.size)"
           ls -la out
 
       - name: 프로필 GIF 미리 보기 올리기
         uses: actions/upload-artifact@v4
         with:
           name: profile-preview
-          path: out/*.gif
+          path: |
+            out/*.gif
+            out/*.webp
 
       - name: Python 문법 확인
         run: python -m py_compile render.py effects.py triggers.py blackhole_linux.py tools/make_profile.py

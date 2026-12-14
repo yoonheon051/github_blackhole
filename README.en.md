@@ -9,7 +9,7 @@ Decorate your GitHub profile and your PC wallpaper, all from one repo.
 
 [한국어](README.md) · [Make your own](#make-your-own-3-steps) · [Details](#how-it-works)
 
-<img src="https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/blackhole.gif" width="100%" alt="yoonheon051's black hole">
+<img src="https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/blackhole.webp" width="100%" alt="yoonheon051's black hole">
 
 <sub>↑ The author's (yoonheon051) live black hole, redrawn every 6 hours.</sub>
 
@@ -57,12 +57,13 @@ Decorate your GitHub profile and your PC wallpaper, all from one repo.
 3. Add this to your profile repo (`<you>/<you>`) `README.md`, replacing `<you>` with your username. Pick one of two versions:
    - Black hole only (840×300):
      ```markdown
-     <img src="https://raw.githubusercontent.com/<you>/github_blackhole/output/blackhole.gif" width="100%" alt="github blackhole">
+     <img src="https://raw.githubusercontent.com/<you>/github_blackhole/output/blackhole.webp" width="100%" alt="github blackhole">
      ```
    - With the galaxy band (your last year of contributions) underneath (840×384):
      ```markdown
-     <img src="https://raw.githubusercontent.com/<you>/github_blackhole/output/blackhole_galaxy.gif" width="100%" alt="github blackhole">
+     <img src="https://raw.githubusercontent.com/<you>/github_blackhole/output/blackhole_galaxy.webp" width="100%" alt="github blackhole">
      ```
+   - These are animated WebP: smoother than GIF (which is limited to 256 colors), and rendered at 2x (1680×600, galaxy 1680×768) so they stay sharp on high-DPI screens. A `.gif` with the same name is there too, for places that can't show WebP.
 
 That's it.
 
@@ -85,6 +86,7 @@ That's it.
 | File | Size | Use |
 | --- | --- | --- |
 | `blackhole.gif` | 840×300, ~1 MB | Profile README (black hole only) |
+| `blackhole.webp`, `blackhole_galaxy.webp` | 1680×600 / 1680×768 | Same images as animated WebP at 2x: no 256-color banding, sharp on high-DPI screens (recommended) |
 | `blackhole_galaxy.gif` | 840×384 | Profile README, with the galaxy band underneath. Same band as the wallpaper; with a streak of 7+ days a satellite circles today's star once per loop. No event effects |
 | `status.json` | - | Current languages, 7-day contributions, size, streak, idle hours, today's contributions, update time (the Linux wallpaper reads it when `gh` isn't available) |
 

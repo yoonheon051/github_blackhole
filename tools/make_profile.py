@@ -2,6 +2,9 @@
 
 - 색: 최근 7일 동안 contribution 을 남긴 저장소들의 언어 비중대로 섞은 색, 크기: 최근 7일 contribution 수 (triggers.py 와 같은 기준)
 - 강착원반이 도는 모습을 이음매 없이 반복되는 GIF 로 저장
+- 같은 이름의 움직이는 WebP 도 함께 저장 (blackhole.gif → blackhole.webp). GIF 는 256색이라 원반의 부드러운 빛이
+  층져 보이는데, WebP 는 색 제한이 없어 매끈하고 크기도 약 1/3
+- 기본으로 2배 크기(1680×600)로 그려서 WebP 는 그대로(화면 배율 125~200% 에서도 선명), GIF 는 반으로 줄여 840×300
 - 같은 폴더에 현재 값(status.json)도 저장 (리눅스 판이 gh 없을 때 씀)
 
 실행 예:
@@ -45,7 +48,9 @@ def main():
     ap.add_argument("--renderer", choices=["auto", "cpp", "python"], default="auto",
                     help="GIF 프레임을 그릴 판. auto: C++ 판이 있으면 쓰고, 없거나 실패하면 Python 판")
     ap.add_argument("--galaxy-out", help="은하수 띠 판도 만들어 이 경로에 저장 (C++ 판 필요. 못 그리면 블랙홀만 판을 복사)")
-    ap.add_argument("--band-height", type=int, default=84, help="은하수 띠 높이 (px)")
+    ap.add_argument("--band-height", type=int, default=84, help="은하수 띠 높이 (px, GIF 기준)")
+    ap.add_argument("--webp-scale", type=int, choices=[1, 2], default=2,
+                    help="WebP 를 GIF 의 몇 배 크기로 (2: 2배로 그려 WebP 는 그대로, GIF 는 반으로 줄임)")
     a = ap.parse_args()
 
     # 깃허브 조회는 그림을 그리기 전에 전부 함. 하나라도 실패하면 아무 파일도 쓰지 않고 실패로 끝냄
@@ -65,7 +70,8 @@ def main():
     scale = tg.contrib_to_scale(contrib)
     print(f"언어: {tg.describe_langs(langs)}  최근 {tg.CONTRIB_DAYS}일 contribution: {contrib}  크기: {scale:.2f}")
 
-    W, H = a.width, a.height
+    ss = a.webp_scale
+    W, H = a.width * ss, a.height * ss
     n = max(2, int(round(a.fps * a.seconds)))
     frames = None
     if a.renderer != "python":
@@ -77,22 +83,24 @@ def main():
     if frames is None:
         frames = python_frames(W, H, a.seconds, n, tint, scale)
 
-    save_gif(frames, a.out, a.fps)
+    save_gif(frames, a.out, a.fps, ss)
 
     streak, idle_h = (tg.streak_and_idle(cal, today=cal[-1][0]) if cal else (0, 0.0))
     if a.galaxy_out:
         gframes = None
         if a.renderer != "python":
             gframes = cpp_frames(W, H, a.fps, a.seconds, n, langs, contrib,
-                                 band=(a.band_height, cal, streak, idle_h))
+                                 band=(a.band_height * ss, cal, streak, idle_h))
         if gframes is None:
             if a.renderer == "cpp":
                 return 1
             print("은하수 띠 판을 그리지 못해서 블랙홀만 판을 복사함", file=sys.stderr)
             os.makedirs(os.path.dirname(os.path.abspath(a.galaxy_out)), exist_ok=True)
             shutil.copyfile(a.out, a.galaxy_out)
+            if os.path.exists(webp_path(a.out)):
+                shutil.copyfile(webp_path(a.out), webp_path(a.galaxy_out))
         else:
-            save_gif(gframes, a.galaxy_out, a.fps)
+            save_gif(gframes, a.galaxy_out, a.fps, ss)
 
     out_dir = os.path.dirname(os.path.abspath(a.out))
     # 리눅스 판(gh 가 없을 때)이 쓸 수 있게 현재 값도 같이 저장
@@ -108,8 +116,24 @@ def main():
         json.dump(status, f, ensure_ascii=False)
 
 
-def save_gif(frames, path, fps):
-    """모든 프레임이 같은 팔레트를 쓰는 반복 GIF 로 저장 (깜빡임 방지)"""
+def webp_path(path):
+    return os.path.splitext(path)[0] + ".webp"
+
+
+def downscale(f, ss):
+    """ss×ss 칸 평균으로 줄이기 (계단 없이 부드럽게)"""
+    if ss == 1:
+        return f
+    h, w = f.shape[0] // ss * ss, f.shape[1] // ss * ss
+    x = f[:h, :w].reshape(h // ss, ss, w // ss, ss, 3).astype(np.float32).mean(axis=(1, 3))
+    return np.clip(x + 0.5, 0, 255).astype(np.uint8)
+
+
+def save_gif(frames, path, fps, ss=1):
+    """모든 프레임이 같은 팔레트를 쓰는 반복 GIF 로 저장 (깜빡임 방지). 같은 이름의 움직이는 WebP 도 저장
+    ss: frames 가 GIF 의 몇 배 크기인지. WebP 는 frames 크기 그대로, GIF 는 1/ss 로 줄여 저장"""
+    big = frames
+    frames = [downscale(f, ss) for f in big]
     n = len(frames)
     sample = np.concatenate([f[::2, ::2] for f in frames[:: max(1, n // 6)]], axis=0)
     pal = Image.fromarray(sample).quantize(colors=256, method=Image.Quantize.MEDIANCUT)
@@ -118,6 +142,11 @@ def save_gif(frames, path, fps):
     imgs[0].save(path, save_all=True, append_images=imgs[1:], duration=round(1000 / fps), loop=0,
                  optimize=False, disposal=1)
     print(f"저장: {path} ({os.path.getsize(path) / 1e6:.2f} MB, {n} 프레임)")
+
+    wp = webp_path(path)
+    rgb = [Image.fromarray(f) for f in big]
+    rgb[0].save(wp, save_all=True, append_images=rgb[1:], duration=round(1000 / fps), loop=0, quality=90, method=6)
+    print(f"저장: {wp} ({os.path.getsize(wp) / 1e6:.2f} MB, {n} 프레임, {rgb[0].width}x{rgb[0].height})")
 
 
 def find_cpp():
