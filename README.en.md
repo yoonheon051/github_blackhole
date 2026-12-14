@@ -48,7 +48,7 @@ Decorate your GitHub profile and your PC wallpaper, all from one repo.
 
 ### A year of contributions: the galaxy band (Windows wallpaper)
 
-<img src="docs/galaxy_band.png" width="100%" alt="galaxy band above the taskbar and its event effects">
+<img src="docs/galaxy_band.png" width="100%" alt="the Milky Way crossing the screen diagonally behind the black hole">
 
 ## Make your own (3 steps)
 
@@ -59,7 +59,7 @@ Decorate your GitHub profile and your PC wallpaper, all from one repo.
      ```markdown
      <img src="https://raw.githubusercontent.com/<you>/github_blackhole/output/blackhole.webp" width="100%" alt="github blackhole">
      ```
-   - With the galaxy band (your last year of contributions) underneath (840×384):
+   - With the Milky Way (your last year of contributions) crossing behind the black hole (840×384):
      ```markdown
      <img src="https://raw.githubusercontent.com/<you>/github_blackhole/output/blackhole_galaxy.webp" width="100%" alt="github blackhole">
      ```
@@ -87,7 +87,7 @@ That's it.
 | --- | --- | --- |
 | `blackhole.gif` | 840×300, ~1 MB | Profile README (black hole only) |
 | `blackhole.webp`, `blackhole_galaxy.webp` | 1680×600 / 1680×768 | Same images as animated WebP at 2x: no 256-color banding, sharp on high-DPI screens (recommended) |
-| `blackhole_galaxy.gif` | 840×384 | Profile README, with the galaxy band underneath. Same band as the wallpaper; with a streak of 7+ days a satellite circles today's star once per loop. No event effects |
+| `blackhole_galaxy.gif` | 840×384 | Profile README, with the Milky Way crossing behind the black hole. Same band as the wallpaper; with a streak of 7+ days a satellite circles today's star once per loop. No event effects |
 | `status.json` | - | Current languages, 7-day contributions, size, streak, idle hours, today's contributions, update time (the Linux wallpaper reads it when `gh` isn't available) |
 
 URL pattern: `https://raw.githubusercontent.com/<you>/github_blackhole/output/<file>`
@@ -109,7 +109,7 @@ Anything behind the hole is hidden by the shadow, and its lensed image sweeps ov
 
 From 24 hours after your last active day, the disk slowly cools until it is a dim red at 7 days; any new event heats it right back up. A streak of consecutive active days makes it spin faster, up to 1.6x at 14 days, and spins up the hole itself (spin 0.75 at 14 days): the shadow shifts right and flattens on the approaching side, and the disk's inner edge moves closer. The shadow's edges match a real Kerr black hole; its shape in between is approximated. Each of today's contributions (up to 24) adds a speck of light that spirals in from the outer disk over about a minute, then reappears outside. Background starlight is lensed with the same light paths as the disk, stretching nearby stars into arcs and forming an Einstein ring.
 
-A thin galaxy band just above the taskbar shows your last year of contributions, one star per day. Days without contributions are faint dust; active days grow from dim stars to bright clusters using the same four levels as GitHub's graph. Busy weeks get a nebula in your language colors, the days of your current streak are joined into constellations, and stars cool to a dim red with the disk when you rest. With a streak of 7 days or more, a satellite circles today's star. Events show up there too: commits fall into today's star as a meteor shower, a merged PR sets off a supernova and a blooming nebula, a release sends a comet across the band, and a new repo forms a ringed planet. The still parts are drawn only when your GitHub values change, and the band is not redrawn while nothing moves, so it adds almost no load. Details in [wallpaper_cpp/README.md](wallpaper_cpp/README.md).
+Your last year of contributions crosses the screen like the real Milky Way, from the lower left (a year ago) to the upper right (today), passing behind the black hole so its lens bends the band too. One star per day; active days grow from dim stars to bright clusters using the same four levels as GitHub's graph. Busier periods make the band brighter and denser, your busiest stretch becomes the warm galactic core, a broken dark dust lane runs down the middle, and busy weeks add red hydrogen clouds and nebulae in your language colors. Stars cool to a dim red with the disk when you rest. `--flat-band` brings back the thin band above the taskbar. With a streak of 7 days or more, a satellite circles today's star. Events show up there too: commits fall into today's star as a meteor shower, a merged PR sets off a supernova and a blooming nebula, a release sends a comet across the band, and a new repo forms a ringed planet. The still parts are drawn only when your GitHub values change, and the band is not redrawn while nothing moves, so it adds almost no load. Details in [wallpaper_cpp/README.md](wallpaper_cpp/README.md).
 
 The Windows wallpaper is a single `blackhole.exe` (C++ / Direct3D 11, GPU-rendered, about 2.5% of one CPU core). No Python or Visual Studio needed: download it from the [`wallpaper` release](../../releases/tag/wallpaper). On a fork, run the `wallpaper exe` workflow once from the Actions tab to get your own release.
 

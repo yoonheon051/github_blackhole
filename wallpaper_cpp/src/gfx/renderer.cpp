@@ -45,25 +45,48 @@ struct alignas(16) BackgroundConstants {
     uint32_t bandCount;
     uint32_t pad[2];
     float spots[kMaxSpots][4];
-    int32_t bands[kMaxBands][4];     // x, y, w, h
-    int32_t bandRow[kMaxBands][4];   // x: gBandTex 시작 줄
+    float bands[kMaxBands][4];       // 왼쪽 위 끝 x, y, 길이 방향 cos, sin
+    int32_t bandRow[kMaxBands][4];   // gBandTex 시작 줄, 길이, 두께
 };
 static_assert(sizeof(BackgroundConstants) == 32 + 16 * kMaxSpots + 32 * kMaxBands, "HLSL cbuffer 와 크기가 달라짐");
 
 // band.hlsl 의 cbuffer BandCB
 struct alignas(16) BandConstants {
     float viewSize[2];
-    float bandH;
-    float topOff;
+    float unit;
+    float bandHU;
+    float origin[2];
+    float axis[2];
     uint32_t first;
     uint32_t pad[3];
 };
-static_assert(sizeof(BandConstants) == 32, "HLSL cbuffer 와 크기가 달라짐");
+static_assert(sizeof(BandConstants) == 48, "HLSL cbuffer 와 크기가 달라짐");
 
-// 띠의 움직이는 빛을 그리는 곳: 띠 + 그 위 띠 높이만큼 (그림판 밖은 자름)
-RECT BandFxRect(const BandLayout& b) {
-    const int top = std::max(0, b.y - static_cast<int>(b.h * kBandFxAbove));
-    return {b.x, top, b.x + b.w, b.y + b.h};
+// 띠의 움직이는 빛 점들이 덮는 곳 (band.hlsl 과 같은 계산, 그림판 밖은 자름). 없으면 빈 사각형
+constexpr float kSplatReach = 3.0f;   // band.hlsl 의 REACH
+RECT SplatBounds(const BandLayout& b, const std::vector<FxSplat>& splats, size_t n, int cw, int ch) {
+    const float u = static_cast<float>(b.FxUnit()), c = std::cos(b.angle), s = std::sin(b.angle);
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    for (size_t i = 0; i < n; ++i) {
+        const FxSplat& p = splats[i];
+        const float lx = p.x * u, ly = p.y * u;
+        const float X = b.x + lx * c - ly * s, Y = b.y + lx * s + ly * c, r = kSplatReach * p.sigma * u + 1;
+        x0 = std::min(x0, X - r);
+        y0 = std::min(y0, Y - r);
+        x1 = std::max(x1, X + r);
+        y1 = std::max(y1, Y + r);
+    }
+    if (x1 < x0) return {0, 0, 0, 0};
+    RECT r{std::max(0, static_cast<int>(std::floor(x0))), std::max(0, static_cast<int>(std::floor(y0))),
+           std::min(cw, static_cast<int>(std::ceil(x1))), std::min(ch, static_cast<int>(std::ceil(y1)))};
+    if (r.right <= r.left || r.bottom <= r.top) return {0, 0, 0, 0};
+    return r;
+}
+bool Empty(const RECT& r) { return r.right <= r.left || r.bottom <= r.top; }
+RECT Union(const RECT& a, const RECT& b) {
+    if (Empty(a)) return b;
+    if (Empty(b)) return a;
+    return {std::min(a.left, b.left), std::min(a.top, b.top), std::max(a.right, b.right), std::max(a.bottom, b.bottom)};
 }
 D3D11_VIEWPORT RectViewport(const RECT& r) {
     return {static_cast<float>(r.left), static_cast<float>(r.top), static_cast<float>(r.right - r.left),
@@ -290,6 +313,8 @@ bool Renderer::CreateBand() {
     if (FAILED(hr)) LogHr(L"은하수 띠 준비", hr);
     bandFirst_.assign(bands_.size(), 0);
     bandCount_.assign(bands_.size(), 0);
+    bandPrev_.assign(bands_.size(), RECT{0, 0, 0, 0});
+    bandDirty_.assign(bands_.size(), RECT{0, 0, 0, 0});
     return SUCCEEDED(hr);
 }
 
@@ -323,6 +348,10 @@ void Renderer::SetBandEffects(const std::vector<std::vector<FxSplat>>& perBand, 
     D3D11_MAPPED_SUBRESOURCE m{};
     if (FAILED(ctx->Map(bandBuf_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
         std::fill(bandCount_.begin(), bandCount_.end(), 0u);
+        for (size_t k = 0; k < bands_.size(); ++k) {   // 지난번 빛 점만 지움
+            bandDirty_[k] = bandPrev_[k];
+            bandPrev_[k] = {0, 0, 0, 0};
+        }
         return;
     }
     for (size_t k = 0; k < bands_.size(); ++k) {
@@ -331,6 +360,13 @@ void Renderer::SetBandEffects(const std::vector<std::vector<FxSplat>>& perBand, 
         }
     }
     ctx->Unmap(bandBuf_.Get(), 0);
+    // 다시 그릴 곳: 지난번 빛 점 자리(지우기) + 이번 빛 점 자리. 위성만 돌 때는 작은 사각형 하나라 가벼움
+    const int cw = static_cast<int>(gpu_->width()), ch = static_cast<int>(gpu_->height());
+    for (size_t k = 0; k < bands_.size(); ++k) {
+        const RECT cur = k < perBand.size() ? SplatBounds(bands_[k], perBand[k], bandCount_[k], cw, ch) : RECT{0, 0, 0, 0};
+        bandDirty_[k] = Union(bandPrev_[k], cur);
+        bandPrev_[k] = cur;
+    }
 }
 
 std::vector<int> Renderer::GeometrySizes() const {
@@ -384,11 +420,13 @@ void Renderer::UploadBackgroundConstants() {
         }
         bc.bandCount = static_cast<uint32_t>(bands_.size());
         for (uint32_t k = 0; k < bc.bandCount; ++k) {
-            bc.bands[k][0] = bands_[k].x;
-            bc.bands[k][1] = bands_[k].y;
-            bc.bands[k][2] = bands_[k].w;
-            bc.bands[k][3] = bands_[k].h;
+            bc.bands[k][0] = static_cast<float>(bands_[k].x);
+            bc.bands[k][1] = static_cast<float>(bands_[k].y);
+            bc.bands[k][2] = std::cos(bands_[k].angle);
+            bc.bands[k][3] = std::sin(bands_[k].angle);
             bc.bandRow[k][0] = bandRow_[k];
+            bc.bandRow[k][1] = bands_[k].w;
+            bc.bandRow[k][2] = bands_[k].h;
         }
     }
     gpu_->context()->UpdateSubresource(bgCb_.Get(), 0, nullptr, &bc, 0, 0);
@@ -447,8 +485,8 @@ std::vector<RECT> Renderer::Draw(double tw, const std::vector<bool>& visible) {
         ctx->PSSetShaderResources(4, 1, &bg);
         ctx->PSSetShader(bgPs_.Get(), nullptr, 0);
         for (size_t k = 0; k < bands_.size(); ++k) {
-            if (!bandVisible(k)) continue;
-            const D3D11_VIEWPORT vp = RectViewport(BandFxRect(bands_[k]));
+            if (!bandVisible(k) || Empty(bandDirty_[k])) continue;
+            const D3D11_VIEWPORT vp = RectViewport(bandDirty_[k]);
             ctx->RSSetViewports(1, &vp);
             ctx->Draw(3, 0);
         }
@@ -519,23 +557,24 @@ std::vector<RECT> Renderer::Draw(double tw, const std::vector<bool>& visible) {
         ctx->VSSetConstantBuffers(2, 1, &bcb);
         ctx->PSSetShader(fxPs_.Get(), nullptr, 0);
         ctx->OMSetBlendState(addBlend_.Get(), nullptr, 0xFFFFFFFF);
+        const float cw = static_cast<float>(gpu_->width()), ch = static_cast<float>(gpu_->height());
+        const D3D11_VIEWPORT vp{0, 0, cw, ch, 0, 1};
         for (size_t k = 0; k < bands_.size(); ++k) {
-            if (!bandVisible(k)) continue;
+            if (!bandVisible(k) || Empty(bandDirty_[k])) continue;
             const BandLayout& b = bands_[k];
-            const RECT fr = BandFxRect(b);
             if (bandCount_[k] > 0) {
-                BandConstants bc{{static_cast<float>(fr.right - fr.left), static_cast<float>(fr.bottom - fr.top)},
-                                 static_cast<float>(b.h), static_cast<float>(b.y - fr.top), bandFirst_[k], {}};
+                const float unit = static_cast<float>(b.FxUnit());
+                BandConstants bc{{cw, ch}, unit, b.h / unit, {static_cast<float>(b.x), static_cast<float>(b.y)},
+                                 {std::cos(b.angle), std::sin(b.angle)}, bandFirst_[k], {}};
                 D3D11_MAPPED_SUBRESOURCE m{};
                 if (SUCCEEDED(ctx->Map(bandCb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
                     std::memcpy(m.pData, &bc, sizeof(bc));
                     ctx->Unmap(bandCb_.Get(), 0);
                 }
-                const D3D11_VIEWPORT vp = RectViewport(fr);
                 ctx->RSSetViewports(1, &vp);
                 ctx->DrawInstanced(4, bandCount_[k], 0, 0);
             }
-            dirty.push_back(fr);
+            dirty.push_back(bandDirty_[k]);
         }
         bandRedraw_ = false;
     }

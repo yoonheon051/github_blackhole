@@ -58,6 +58,8 @@ public:
     // ---- 실시간 반영 ----
     bool SetLook(const Palette& palette, float dim);   // 색·밝기. 바뀌었으면 true
     void SetTint(const Rgb& tint);                      // 배경 빛 색
+    // 우주 배경 그림에 빛을 더함 (그림판 크기 BGRA). 블랙홀 렌즈가 배경과 같이 휘게 비춤 (은하수 띠)
+    bool AddToBackground(const std::vector<uint32_t>& add);
     bool ReplaceGeometry(const phys::HoleGeometry& baked, float scale, float kerr);
     float bakedScale() const { return scene_.scale; }
     float bakedKerr() const { return scene_.kerr; }

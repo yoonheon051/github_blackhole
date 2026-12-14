@@ -18,13 +18,21 @@
 
 namespace bh {
 
-// 띠 하나의 자리 (그림판 좌표, px)
+// 띠 하나의 자리. 띠는 자기 좌표(길이 w × 두께 h, 왼쪽 위가 원점)로 그리고, 그림판에는 angle 만큼 돌려 놓음
+//   (x, y): 띠 왼쪽 위 끝의 그림판 좌표 (px, 그림판 밖일 수도 있음)
+//   angle: 띠 길이 방향이 오른쪽에서 몇 라디안 돌았는지 (화면 좌표라 음수면 오른쪽 위로 올라감)
+//   unit: 움직이는 빛(유성·초신성…)의 크기 단위 px. 0 이면 h (얇은 띠)
 struct BandLayout {
     int x, y, w, h;
+    float angle = 0;
+    int unit = 0;
+    int FxUnit() const { return unit > 0 ? unit : h; }
 };
 
-// 모니터 높이·작업 영역 아래쪽 → 띠 자리 (작업표시줄 바로 위, 모니터 너비 전체)
-BandLayout MakeBandLayout(int left, int width, int monitorHeight, int workBottom);
+// 모니터 높이·작업 영역 아래쪽 → 띠 자리
+//   diagonal = false: 작업표시줄 바로 위, 모니터 너비 전체로 얇게
+//   diagonal = true : 실제 은하수처럼 왼쪽 아래에서 오른쪽 위로 화면을 비스듬히 가로지름 (블랙홀 뒤를 지나 렌즈에 휨)
+BandLayout MakeBandLayout(int left, int width, int monitorHeight, int workBottom, bool diagonal = false);
 
 // 멈춰 있는 그림을 정하는 값 (이 값이 같으면 다시 그리지 않음)
 struct BandLook {
@@ -33,9 +41,10 @@ struct BandLook {
     int streak = 0;
     int heatStep = 20;           // 열기 0~1 을 20칸으로 (쉰 시간은 계속 늘어서 그대로 비교하면 늘 다름)
     LangShares langs;
+    bool milky = false;          // 실제 은하수 모양 (밝은 중심부·흩뿌린 별·가운데 암흑대). 비스듬한 띠에 씀
     bool operator==(const BandLook&) const = default;
 };
-BandLook MakeBandLook(const GithubState& s);
+BandLook MakeBandLook(const GithubState& s, bool milky = false);
 
 // 깃허브 값을 아직 못 받았을 때 보여 줄 가짜 잔디 (스냅숏·처음 켤 때)
 std::vector<int> DemoCalendar(int days, unsigned seed);
@@ -43,10 +52,17 @@ std::vector<int> DemoCalendar(int days, unsigned seed);
 // 오늘 별 자리 (띠 안 비율 0~1). 달력이 비었으면 false
 bool BandTodayPos(const BandLook& look, float& u, float& v);
 
+// BandEffects::Build 에 넘길 값: 띠 길이와 오늘 별 자리 (움직이는 빛 단위)
+void BandFxFrame(const BandLayout& b, const BandLook& look, float& aspect, float& tx, float& ty);
+
 // 멈춰 있는 부분을 w×h 로 그림 (BGRA 8비트, 배경에 '더할' 빛. 검정 = 아무것도 없음)
 void PaintBand(const BandLook& look, int w, int h, uint32_t* out, size_t rowPitchPixels);
 
-// 움직이는 부분. 좌표는 띠 높이 단위 (x: 왼쪽 끝부터, y: 위부터 0~1), sigma 도 띠 높이 단위
+// 띠 그림(src, b.w × b.h)을 b 의 자리·각도대로 돌려서 그림판(cw × ch, BGRA)에 더함 (셰이더의 BandSample 과 같은 섞기)
+//   GPU 셰이더가 띠를 읽지 않는 곳(리눅스 GLES 프로필 GIF)에서 배경 그림에 미리 더해 둘 때 씀
+void StampBand(const BandLayout& b, const uint32_t* src, int cw, int ch, uint32_t* dst);
+
+// 움직이는 부분. 좌표는 움직이는 빛 단위(BandLayout::FxUnit, 얇은 띠면 띠 높이) (x: 왼쪽 끝부터, y: 띠 위 끝부터)
 // 움직이는 빛은 띠 위쪽으로 띠 높이만큼 더 넓은 곳에 그림 (y 가 -1 ~ 0 인 곳: 떨어지는 유성·퍼지는 초신성)
 constexpr float kBandFxAbove = 1.0f;
 class BandEffects {
