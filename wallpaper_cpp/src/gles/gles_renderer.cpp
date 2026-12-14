@@ -152,6 +152,25 @@ bool GlesRenderer::CreateDiskTexture() {
     return glGetError() == GL_NO_ERROR;
 }
 
+bool GlesRenderer::AddToBackground(const std::vector<uint32_t>& add) {
+    if (blackBg_ || add.size() != static_cast<size_t>(canvasW_) * canvasH_) return false;
+    const HoleSpot spot{static_cast<float>(hole_.cx), static_cast<float>(hole_.cy),
+                        static_cast<float>(hole_.size / 2.0 * phys::HORIZON)};
+    std::vector<uint32_t> pixels = MakeSpaceBackground(canvasW_, canvasH_, {spot});
+    for (size_t i = 0; i < pixels.size(); ++i) {
+        uint32_t v = pixels[i] & 0xFF000000u;
+        for (int sh : {16, 8, 0}) {
+            const uint32_t sum = std::min(255u, ((pixels[i] >> sh) & 255u) + ((add[i] >> sh) & 255u));
+            v |= sum << sh;
+        }
+        pixels[i] = v;
+    }
+    glBindTexture(GL_TEXTURE_2D, bgTex_);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, canvasW_, canvasH_, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return glGetError() == GL_NO_ERROR;
+}
+
 bool GlesRenderer::CreateBackground() {
     std::vector<uint32_t> pixels;
     if (blackBg_) {

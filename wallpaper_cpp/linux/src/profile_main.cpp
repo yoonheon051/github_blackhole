@@ -2,7 +2,9 @@
 //   blackhole_profile_frames --out frames.rgb [--width 840] [--height 300] [--fps 12] [--seconds 5]
 //       [--lang Python:0.6,Kotlin:0.4] [--contrib 40] [--frames n]
 //       [--band [--band-height 84] [--calendar 파일 | --fake-calendar] [--streak N] [--idle H]]
-// --band: 아래에 은하수 띠(잔디 1년치)를 붙인 판. 결과 높이 = 세로 + 띠 높이.
+// --band: 은하수 띠(잔디 1년치)를 넣은 판. 결과 높이 = 세로 + 띠 높이 (아래로 더 잘라 옴).
+//   실제 은하수처럼 왼쪽 아래에서 오른쪽 위로 비스듬히 지나고, 배경 그림에 미리 더해 블랙홀 렌즈에 같이 휨
+//   (--flat-band: 예전처럼 아래에 얇은 띠로)
 //   --calendar 파일: 첫 줄 시작 날짜(YYYY-MM-DD), 그다음 하루씩 contribution 수 (공백·줄바꿈으로 나눔)
 //   스트릭 7일 이상이면 오늘 별 둘레를 위성이 돎 (한 바퀴 = 반복 길이라 이음매 없음)
 // 결과: 프레임 n 장(기본 round(fps × seconds), 최소 2. --frames 로 정할 수 있음)의 RGB 바이트를 위에서 아래 순서로 이어 붙인 파일.
@@ -68,7 +70,7 @@ int main(int argc, char** argv) {
     std::string out, lang, calendarPath;
     int W = 840, H = 300, fps = 12, contrib = 0, frames = 0, bandH = 84, streak = 0;
     double seconds = 5.0, idle = 0;
-    bool band = false, fakeCalendar = false;
+    bool band = false, fakeCalendar = false, flatBand = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -82,6 +84,7 @@ int main(int argc, char** argv) {
         else if (a == "--frames") frames = std::atoi(next().c_str());
         else if (a == "--band") band = true;
         else if (a == "--band-height") bandH = std::atoi(next().c_str());
+        else if (a == "--flat-band") flatBand = true;
         else if (a == "--calendar") calendarPath = next();
         else if (a == "--fake-calendar") fakeCalendar = true;
         else if (a == "--streak") streak = std::atoi(next().c_str());
@@ -138,6 +141,24 @@ int main(int argc, char** argv) {
         return 1;
     }
     r.SetTint(PaletteAverage(palette));
+    const int ox = (cw - W) / 2, oy = (ch - H) / 2;   // 블랙홀은 위쪽 세로 H 의 가운데 그대로
+    BandLayout diag{};   // 비스듬한 띠 (결과 그림 좌표)
+    if (band && !flatBand) {
+        // 그림이 낮고 넓어서 배경화면(모니터 높이 22%)보다 두껍게: 결과 높이의 약 31%
+        diag = MakeBandLayout(0, W, static_cast<int>(outH * 1.4f), outH, true);
+        std::vector<uint32_t> local(static_cast<size_t>(diag.w) * diag.h);
+        BandLook ml = MakeBandLook(gs, true);
+        PaintBand(ml, diag.w, diag.h, local.data(), static_cast<size_t>(diag.w));
+        BandLayout onCanvas = diag;
+        onCanvas.x += ox;
+        onCanvas.y += oy;
+        std::vector<uint32_t> add(static_cast<size_t>(cw) * ch, 0xFF000000u);
+        StampBand(onCanvas, local.data(), cw, ch, add.data());
+        if (!r.AddToBackground(add)) {
+            std::fprintf(stderr, "은하수 띠를 배경에 더하지 못함\n");
+            return 1;
+        }
+    }
 
     FILE* f = std::fopen(out.c_str(), "wb");
     if (!f) {
@@ -145,7 +166,6 @@ int main(int argc, char** argv) {
         return 1;
     }
     const int n = frames > 0 ? frames : std::max(2, static_cast<int>(std::lround(fps * seconds)));
-    const int ox = (cw - W) / 2, oy = (ch - H) / 2;   // 블랙홀은 위쪽 세로 H 의 가운데 그대로
     std::vector<unsigned char> rgb(static_cast<size_t>(W) * outH * 3);
     std::vector<uint32_t> bandPx;   // 멈춰 있는 띠 (BGRA, 더할 빛)
     BandEffects bandFx;
@@ -153,7 +173,14 @@ int main(int argc, char** argv) {
     float todayX = 0, todayY = 0;
     std::vector<FxSplat> splats;
     std::vector<float> acc;
-    if (band) {
+    if (band && !flatBand) {   // 멈춰 있는 띠는 배경에 이미 있음. 위성만 프레임마다 더함
+        look = MakeBandLook(gs, true);
+        float aspect = 1;
+        BandFxFrame(diag, look, aspect, todayX, todayY);
+        bandFx.SetSatellite(gs.streak >= 7);
+        bandFx.SetSatellitePeriod(seconds);
+        acc.resize(static_cast<size_t>(W) * outH * 3);
+    } else if (band) {
         look = MakeBandLook(gs);
         bandPx.resize(static_cast<size_t>(W) * bandH);
         PaintBand(look, W, bandH, bandPx.data(), static_cast<size_t>(W));
@@ -174,7 +201,16 @@ int main(int argc, char** argv) {
         const std::vector<uint32_t> b = r.ReadPixelsBgra();
         const double k = t / seconds;   // make_profile.py: (1 - k) × 한 바퀴 뒤 + k × 지금
         unsigned char* p = rgb.data();
-        if (band) {   // 띠 = 멈춰 있는 그림 + 위성 (블랙홀처럼 섞지 않아도 한 바퀴 = 반복 길이라 이어짐)
+        if (band && !flatBand) {   // 위성: 띠 자기 좌표 → 결과 그림 좌표
+            std::fill(acc.begin(), acc.end(), 0.0f);
+            const float unit = static_cast<float>(diag.FxUnit()), c = std::cos(diag.angle), sn = std::sin(diag.angle);
+            bandFx.Build(t, static_cast<float>(diag.w) / unit, todayX, todayY, palette, splats);
+            for (const FxSplat& s : splats) {
+                const float col[3] = {s.r, s.g, s.b}, lx = s.x * unit, ly = s.y * unit;
+                AddSplat(acc, W, outH, diag.x + lx * c - ly * sn, diag.y + lx * sn + ly * c,
+                         std::max(s.sigma * unit, 0.5f), s.amp, col);
+            }
+        } else if (band) {   // 띠 = 멈춰 있는 그림 + 위성 (블랙홀처럼 섞지 않아도 한 바퀴 = 반복 길이라 이어짐)
             for (size_t j = 0; j < bandPx.size(); ++j) {
                 const uint32_t v = bandPx[j];
                 acc[j * 3 + 0] = ((v >> 16) & 255) / 255.0f;
@@ -191,7 +227,10 @@ int main(int argc, char** argv) {
             const size_t row = static_cast<size_t>(y + oy) * cw + ox;
             for (int x = 0; x < W; ++x) {
                 const uint32_t pa = a[row + x], pb = b[row + x];
-                const float* add = y >= H ? &acc[(static_cast<size_t>(y - H) * W + x) * 3] : nullptr;
+                const float* add = !band ? nullptr
+                                   : !flatBand ? &acc[(static_cast<size_t>(y) * W + x) * 3]
+                                   : y >= H    ? &acc[(static_cast<size_t>(y - H) * W + x) * 3]
+                                               : nullptr;
                 int ci = 0;
                 for (int sh : {16, 8, 0}) {   // BGRA → R, G, B
                     double v = (1 - k) * ((pa >> sh) & 255) + k * ((pb >> sh) & 255);

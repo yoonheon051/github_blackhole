@@ -21,6 +21,7 @@
 //   --snapshot a.bmp --desktop 1920x1080 [--taskbar 48] [--t 2] [--fx merge:1] [--fake-calendar]
 //       바탕화면 전체(배경 + 블랙홀 + 작업표시줄 위 은하수 띠)를 BMP 로 (띠 확인용. 달력이 없으면 가짜 잔디)
 //   --no-band         은하수 띠를 그리지 않음
+//   --flat-band       은하수 띠를 비스듬한 은하수 대신 작업표시줄 위 얇은 띠로
 // 끄기: Ctrl+Alt+Q
 #include <windows.h>
 #include <shellapi.h>
@@ -85,6 +86,7 @@ struct Options {
     int taskbar = 48;            // --taskbar
     bool fakeCalendar = false;   // --fake-calendar
     bool band = true;            // --no-band 이면 false
+    bool diagonal = true;        // --flat-band 이면 false (작업표시줄 위 얇은 띠)
 };
 
 std::string Narrow(const wchar_t* w) {
@@ -146,6 +148,7 @@ Options ParseOptions() {
         else if (a == L"--taskbar") o.taskbar = std::max(0, _wtoi(next()));
         else if (a == L"--fake-calendar") o.fakeCalendar = true;
         else if (a == L"--no-band") o.band = false;
+        else if (a == L"--flat-band") o.diagonal = false;
     }
     LocalFree(argv);
     return o;
@@ -214,7 +217,7 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
     std::vector<BandLayout> bands;
     if (desk) {
         holes = {{opt.deskW / 2, opt.deskH / 2, static_cast<int>(opt.deskH * kSizeRatio) / 2 * 2}};
-        if (opt.band) bands.push_back(MakeBandLayout(0, opt.deskW, opt.deskH, opt.deskH - opt.taskbar));
+        if (opt.band) bands.push_back(MakeBandLayout(0, opt.deskW, opt.deskH, opt.deskH - opt.taskbar, opt.diagonal));
         if (state.calendar.empty() || opt.fakeCalendar) {
             const int td = LocalToday(), start = td - ((td + 4) % 7) - 52 * 7;
             state.calendarStart = start;
@@ -223,7 +226,7 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
         }
     }
     if (!r.Init(gpu, holes, scene.params, opt.snapBlack, bands)) return 1;
-    const BandLook look = MakeBandLook(state);
+    const BandLook look = MakeBandLook(state, opt.diagonal);
     r.SetBandLook(look);
     if (!bands.empty()) {   // 띠의 움직이는 빛: 0초에 사건 → t 초 모습
         BandEffects bfx;
@@ -237,13 +240,12 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
             bfx.Trigger(item.substr(0, colon), colon == std::string::npos ? 1 : std::atoi(item.c_str() + colon + 1), 0.0);
             pos = end + 1;
         }
-        float u = 1, v = 0.5f;
-        BandTodayPos(look, u, v);
         const BandLayout& b = bands[0];
-        const float aspect = static_cast<float>(b.w) / b.h;
+        float aspect = 1, tx = 0, ty = 0;
+        BandFxFrame(b, look, aspect, tx, ty);
         std::vector<std::vector<FxSplat>> per(1);
         bfx.Activity(opt.snapT);
-        bfx.Build(opt.snapT, aspect, u * aspect, v, scene.params.palette, per[0]);
+        bfx.Build(opt.snapT, aspect, tx, ty, scene.params.palette, per[0]);
         r.SetBandEffects(per, true);
         Log(L"스냅숏 띠: %dx%d (y %d), 빛 점 %zu개", b.w, b.h, b.y, per[0].size());
     }
@@ -443,7 +445,7 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
         H = 800;
         if (!win.CreateTopLevel(W, H)) return End::Fail;
         holes.push_back({W / 2, H / 2, static_cast<int>(H * kSizeRatio) / 2 * 2});
-        bands.push_back(MakeBandLayout(0, W, H, H - 8));
+        bands.push_back(MakeBandLayout(0, W, H, H - 8, opt.diagonal));
     } else {
         RECT rc{};
         GetClientRect(host, &rc);
@@ -459,7 +461,7 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
                              static_cast<int>(mh * kSizeRatio) / 2 * 2});
             // 은하수 띠: 작업표시줄 바로 위 (작업 영역을 못 읽으면 모니터 아래 끝)
             const LONG workBottom = i < work.size() ? work[i].bottom : m.bottom;
-            bands.push_back(MakeBandLayout(m.left - origin.x, m.right - m.left, mh, workBottom - origin.y));
+            bands.push_back(MakeBandLayout(m.left - origin.x, m.right - m.left, mh, workBottom - origin.y, opt.diagonal));
         }
         if (!win.CreateChild(host, W, H, opt.layered)) return End::Fail;
     }
@@ -479,7 +481,7 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
         why = L"렌더러 준비 실패";
         return End::Fail;
     }
-    BandLook bandLook = MakeBandLook(lv.state);
+    BandLook bandLook = MakeBandLook(lv.state, opt.diagonal);
     renderer.SetBandLook(bandLook);
     double lastBandDraw = -1;
     bool bandWasActive = false;
@@ -574,7 +576,7 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
         PollState(lv, now);
         ctrl.Update(dt);
         if (!bands.empty()) {   // 잔디·스트릭·언어·열기(20칸)가 바뀌었을 때만 띠를 다시 그림 (많아야 15분에 한 번쯤)
-            BandLook look = MakeBandLook(lv.state);
+            BandLook look = MakeBandLook(lv.state, opt.diagonal);
             if (!(look == bandLook)) {
                 bandLook = std::move(look);
                 renderer.SetBandLook(bandLook);
@@ -640,11 +642,10 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
                                 (pace == BandEffects::Pace::Slow && now - lastBandDraw >= 0.1) ||
                                 (pace == BandEffects::Pace::None && bandWasActive);
             if (redraw) {
-                float u = 1, v = 0.5f;
-                BandTodayPos(bandLook, u, v);
                 for (size_t k = 0; k < bands.size(); ++k) {
-                    const float aspect = static_cast<float>(bands[k].w) / bands[k].h;
-                    lv.bandFx.Build(now, aspect, u * aspect, v, ctrl.palette(), bandSplats[k]);
+                    float aspect = 1, tx = 0, ty = 0;
+                    BandFxFrame(bands[k], bandLook, aspect, tx, ty);
+                    lv.bandFx.Build(now, aspect, tx, ty, ctrl.palette(), bandSplats[k]);
                 }
                 lastBandDraw = now;
             }
