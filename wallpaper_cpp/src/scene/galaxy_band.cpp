@@ -8,6 +8,10 @@ namespace {
 
 constexpr float kPi = 3.14159265f;
 constexpr float kMarginU = 0.015f;   // 띠 양 끝 여백 (너비 비율)
+// 비스듬한 띠는 화면 양 끝보다 길이의 6%씩 더 길게 (돌린 띠의 끝 모서리가 화면 안에 비스듬히 보이지 않게).
+// 별은 화면 안쪽에만 둠
+constexpr float kMilkyEnd = 0.06f;
+constexpr float kMilkyMarginU = kMilkyEnd + 0.015f;
 
 uint64_t SplitMix(uint64_t x) {
     x += 0x9E3779B97F4A7C15ull;
@@ -53,7 +57,7 @@ struct Grid {
     void Pos(int day, float& u, float& v) const {
         const int col = (day - weekStart) / 7, row = Weekday(day);
         if (milky) {   // 칸 없이: 주 순서대로 길이 방향, 두께 방향은 가운데에 몰리게 흩뿌림
-            u = kMarginU + (col + 0.5f + (Hash01(day, 1) - 0.5f) * 0.95f) / cols * (1 - 2 * kMarginU);
+            u = kMilkyMarginU + (col + 0.5f + (Hash01(day, 1) - 0.5f) * 0.95f) / cols * (1 - 2 * kMilkyMarginU);
             v = std::clamp(0.5f + MilkyWave(u) + Bell(day, 2) * 0.30f, 0.14f, 0.86f);
             return;
         }
@@ -196,12 +200,14 @@ BandLayout MakeBandLayout(int left, int width, int monitorHeight, int workBottom
         // 가운데 줄: 왼쪽 끝 (작업 영역 아래에서 20% 위) → 오른쪽 끝 (위에서 16%). 모니터 가운데(블랙홀) 근처를 지남
         const float ax = static_cast<float>(left), ay = workBottom * 0.80f;
         const float bx = static_cast<float>(left + width), by = workBottom * 0.16f;
-        const float len = std::hypot(bx - ax, by - ay), ang = std::atan2(by - ay, bx - ax);
+        const float vis = std::hypot(bx - ax, by - ay), ang = std::atan2(by - ay, bx - ax);
+        const float len = vis / (1 - 2 * kMilkyEnd), ext = len * kMilkyEnd;   // 양 끝을 화면 밖으로 늘림
         const int thick = std::clamp(static_cast<int>(std::lround(monitorHeight * 0.22)), 100, 640);
-        // 왼쪽 위 끝 = 왼쪽 끝 가운데에서 두께 방향(길이 방향을 시계 방향으로 90도)으로 반만큼 거슬러
-        const float nx = -std::sin(ang), ny = std::cos(ang);
-        BandLayout b{static_cast<int>(std::lround(ax - nx * thick * 0.5f)), static_cast<int>(std::lround(ay - ny * thick * 0.5f)),
-                     static_cast<int>(std::lround(len)), thick, ang, h};
+        // 왼쪽 위 끝 = 왼쪽 끝 가운데에서 길이 방향으로 ext, 두께 방향(길이 방향을 시계 방향으로 90도)으로 반만큼 거슬러
+        const float ux = std::cos(ang), uy = std::sin(ang), nx = -uy, ny = ux;
+        BandLayout b{static_cast<int>(std::lround(ax - ux * ext - nx * thick * 0.5f)),
+                     static_cast<int>(std::lround(ay - uy * ext - ny * thick * 0.5f)), static_cast<int>(std::lround(len)),
+                     thick, ang, h};
         return b;
     }
     const int gap = std::max(2, static_cast<int>(std::lround(monitorHeight * 0.006)));
@@ -310,9 +316,10 @@ void PaintMilky(const BandLook& look, int w, int h, Canvas& cv) {
         dens[static_cast<size_t>(c)] /= maxD;
         if (dens[static_cast<size_t>(c)] > dens[static_cast<size_t>(peak)]) peak = c;
     }
-    auto uOf = [&](float col) { return kMarginU + (col + 0.5f) / grid.cols * (1 - 2 * kMarginU); };
+    auto uOf = [&](float col) { return kMilkyMarginU + (col + 0.5f) / grid.cols * (1 - 2 * kMilkyMarginU); };
     auto densAt = [&](float u) {
-        const float c = std::clamp((u - kMarginU) / (1 - 2 * kMarginU) * grid.cols - 0.5f, 0.0f, grid.cols - 1.0f);
+        const float c =
+            std::clamp((u - kMilkyMarginU) / (1 - 2 * kMilkyMarginU) * grid.cols - 0.5f, 0.0f, grid.cols - 1.0f);
         const int a = static_cast<int>(c), b = std::min(a + 1, grid.cols - 1);
         return dens[static_cast<size_t>(a)] + (dens[static_cast<size_t>(b)] - dens[static_cast<size_t>(a)]) * (c - a);
     };
