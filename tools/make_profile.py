@@ -2,6 +2,8 @@
 
 - 색: 최근 7일 동안 contribution 을 남긴 저장소들의 언어 비중대로 섞은 색, 크기: 최근 7일 contribution 수 (triggers.py 와 같은 기준)
 - 강착원반이 도는 모습을 이음매 없이 반복되는 GIF 로 저장
+- 같은 이름의 움직이는 WebP 도 함께 저장 (blackhole.gif → blackhole.webp). GIF 는 256색이라 원반의 부드러운 빛이
+  층져 보이는데, WebP 는 색 제한이 없어 매끈하고 크기도 약 1/3
 - 같은 폴더에 현재 값(status.json)도 저장 (리눅스 판이 gh 없을 때 씀)
 
 실행 예:
@@ -91,6 +93,8 @@ def main():
             print("은하수 띠 판을 그리지 못해서 블랙홀만 판을 복사함", file=sys.stderr)
             os.makedirs(os.path.dirname(os.path.abspath(a.galaxy_out)), exist_ok=True)
             shutil.copyfile(a.out, a.galaxy_out)
+            if os.path.exists(webp_path(a.out)):
+                shutil.copyfile(webp_path(a.out), webp_path(a.galaxy_out))
         else:
             save_gif(gframes, a.galaxy_out, a.fps)
 
@@ -108,8 +112,12 @@ def main():
         json.dump(status, f, ensure_ascii=False)
 
 
+def webp_path(path):
+    return os.path.splitext(path)[0] + ".webp"
+
+
 def save_gif(frames, path, fps):
-    """모든 프레임이 같은 팔레트를 쓰는 반복 GIF 로 저장 (깜빡임 방지)"""
+    """모든 프레임이 같은 팔레트를 쓰는 반복 GIF 로 저장 (깜빡임 방지). 같은 이름의 움직이는 WebP 도 저장"""
     n = len(frames)
     sample = np.concatenate([f[::2, ::2] for f in frames[:: max(1, n // 6)]], axis=0)
     pal = Image.fromarray(sample).quantize(colors=256, method=Image.Quantize.MEDIANCUT)
@@ -118,6 +126,11 @@ def save_gif(frames, path, fps):
     imgs[0].save(path, save_all=True, append_images=imgs[1:], duration=round(1000 / fps), loop=0,
                  optimize=False, disposal=1)
     print(f"저장: {path} ({os.path.getsize(path) / 1e6:.2f} MB, {n} 프레임)")
+
+    wp = webp_path(path)
+    rgb = [Image.fromarray(f) for f in frames]
+    rgb[0].save(wp, save_all=True, append_images=rgb[1:], duration=round(1000 / fps), loop=0, quality=90, method=6)
+    print(f"저장: {wp} ({os.path.getsize(wp) / 1e6:.2f} MB, {n} 프레임)")
 
 
 def find_cpp():

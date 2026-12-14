@@ -9,7 +9,7 @@
 
 [English](README.en.md) · [내 블랙홀 만들기](#내-블랙홀-만들기-3단계) · [자세한 설명](#1-개요)
 
-<img src="https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/blackhole.gif" width="100%" alt="yoonheon051의 블랙홀">
+<img src="https://raw.githubusercontent.com/yoonheon051/github_blackhole/output/blackhole.webp" width="100%" alt="yoonheon051의 블랙홀">
 
 <sub>↑ 만든 사람(yoonheon051)의 실제 블랙홀. 6시간마다 다시 그려진다.</sub>
 
@@ -57,12 +57,13 @@
 3. 내 프로필 저장소(`<아이디>/<아이디>`)의 `README.md`에 붙인다. `<아이디>`만 바꾸면 된다. 두 가지 판 중에 고른다.
    - 블랙홀만 (840×300):
      ```markdown
-     <img src="https://raw.githubusercontent.com/<아이디>/github_blackhole/output/blackhole.gif" width="100%" alt="github blackhole">
+     <img src="https://raw.githubusercontent.com/<아이디>/github_blackhole/output/blackhole.webp" width="100%" alt="github blackhole">
      ```
    - 아래에 은하수 띠(잔디 1년치)를 붙인 판 (840×384):
      ```markdown
-     <img src="https://raw.githubusercontent.com/<아이디>/github_blackhole/output/blackhole_galaxy.gif" width="100%" alt="github blackhole">
+     <img src="https://raw.githubusercontent.com/<아이디>/github_blackhole/output/blackhole_galaxy.webp" width="100%" alt="github blackhole">
      ```
+   - 움직이는 WebP라 GIF(256색)보다 원반의 빛이 매끈하고 크기도 약 1/3이다. 같은 이름의 `.gif`도 올라가 있으니 WebP를 못 보여 주는 곳에서는 `.gif`를 쓴다.
 
 끝. 비공개 저장소·비공개 contribution까지 반영하고 싶으면 [4장](#4-깃허브-프로필에-달기-깃꾸)의 토큰 설정을, PC 배경화면은 [6장](#6-설치와-실행)(리눅스는 [6.1](#61-리눅스-우분투-2404-gnome))을 보면 된다.
 
@@ -194,10 +195,10 @@ GitHub Actions가 6시간마다 블랙홀 GIF를 두 가지 판으로 새로 만
 아이디는 저장소 주인으로 자동으로 정해지므로 Fork하면 그대로 내 블랙홀이 된다.
 
 1. 이 저장소 **Actions** 탭에서 `profile blackhole` 워크플로를 한 번 수동 실행(Run workflow)한다. 이후로는 자동으로 돈다. (Fork한 저장소는 Actions를 먼저 켜야 한다)
-2. 프로필 저장소(`<아이디>/<아이디>`)의 `README.md`에 아래를 붙인다. 은하수 띠 판을 쓰려면 `blackhole.gif`를 `blackhole_galaxy.gif`로 바꾼다.
+2. 프로필 저장소(`<아이디>/<아이디>`)의 `README.md`에 아래를 붙인다. 은하수 띠 판을 쓰려면 `blackhole.webp`를 `blackhole_galaxy.webp`로 바꾼다. (각각 같은 이름의 `.gif`도 있다. WebP가 더 매끈하고 작다)
    ```markdown
    <p align="center">
-     <img src="https://raw.githubusercontent.com/<아이디>/github_blackhole/output/blackhole.gif" width="100%" alt="github blackhole">
+     <img src="https://raw.githubusercontent.com/<아이디>/github_blackhole/output/blackhole.webp" width="100%" alt="github blackhole">
    </p>
    ```
 3. (선택) 비공개 저장소·비공개 contribution까지 반영하려면 PAT를 만들어 이 저장소 **Settings → Secrets and variables → Actions**에 `BLACKHOLE_TOKEN`으로 넣는다.
