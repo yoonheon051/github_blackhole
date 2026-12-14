@@ -251,11 +251,11 @@ void PaintBand(const BandLook& look, int w, int h, uint32_t* out, size_t pitch) 
             }
             const float age = static_cast<float>((look.calendarStart + end - grid.weekStart) / 7 - col);
             const float a = 0.17f * std::exp(-age / 10) * dim;
-            float hu, hv;
+            float hu = 0, hv = 0;
             grid.Pos(look.calendarStart + hub, hu, hv);
             for (int k = i; k < j; ++k) {
                 if (k == hub) continue;
-                float ku, kv;
+                float ku = 0, kv = 0;
                 grid.Pos(look.calendarStart + k, ku, kv);
                 cv.Line(hu * w, hv * h, ku * w, kv * h, 0.7f * s, a * 0.7f, lineCol);
             }
@@ -268,7 +268,7 @@ void PaintBand(const BandLook& look, int w, int h, uint32_t* out, size_t pitch) 
         const Rgb starBase{0.82f, 0.88f, 1.0f}, cold{1.0f, 0.42f, 0.28f};
         for (int i = 0; i < n; ++i) {
             const int day = look.calendarStart + i;
-            float u, v;
+            float u = 0, v = 0;
             grid.Pos(day, u, v);
             const float x = u * w, y = v * h;
             if (lv[i] == 0) {   // 쉰 날: 어두운 먼지 (칸이 줄지어 보이지 않게 절반쯤만, 더 흩뿌려서)
@@ -295,7 +295,7 @@ void PaintBand(const BandLook& look, int w, int h, uint32_t* out, size_t pitch) 
             }
         }
         // 5) 오늘 별: 둘레에 옅은 고리 (스트릭 7일 이상이면 위성 궤도도)
-        float tu, tv;
+        float tu = 1, tv = 0.5f;
         BandTodayPos(look, tu, tv);
         cv.Dot(tu * w, tv * h, 2.0f * s, 0.25f * dim, {1.0f, 0.92f, 0.75f});
         cv.Ellipse(tu * w, tv * h, 0.10f * h, 0.10f * h, 0.30f * dim, {1.0f, 0.90f, 0.70f});
