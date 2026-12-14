@@ -171,6 +171,14 @@ bool GlesRenderer::AddToBackground(const std::vector<uint32_t>& add) {
     return glGetError() == GL_NO_ERROR;
 }
 
+bool GlesRenderer::SetBackground(const std::vector<uint32_t>& pixels) {
+    if (blackBg_ || pixels.size() != static_cast<size_t>(canvasW_) * canvasH_) return false;
+    glBindTexture(GL_TEXTURE_2D, bgTex_);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, canvasW_, canvasH_, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return glGetError() == GL_NO_ERROR;
+}
+
 bool GlesRenderer::CreateBackground() {
     std::vector<uint32_t> pixels;
     if (blackBg_) {

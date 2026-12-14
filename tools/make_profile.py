@@ -49,6 +49,9 @@ def main():
                     help="GIF 프레임을 그릴 판. auto: C++ 판이 있으면 쓰고, 없거나 실패하면 Python 판")
     ap.add_argument("--galaxy-out", help="은하수 띠 판도 만들어 이 경로에 저장 (C++ 판 필요. 못 그리면 블랙홀만 판을 복사)")
     ap.add_argument("--band-height", type=int, default=84, help="은하수 띠 높이 (px, GIF 기준)")
+    ap.add_argument("--einstein", action=argparse.BooleanOptionalAction, default=True,
+                    help="은하수 판: 띠가 블랙홀 바로 뒤를 지나고 렌즈를 그림 전체에 입혀 아인슈타인 고리가 생기게 "
+                         "(기본. --no-einstein: 렌즈는 블랙홀 둘레에만, 띠는 비켜 지나감)")
     ap.add_argument("--webp-scale", type=int, choices=[1, 2], default=2,
                     help="WebP 를 GIF 의 몇 배 크기로 (2: 2배로 그려 WebP 는 그대로, GIF 는 반으로 줄임)")
     a = ap.parse_args()
@@ -90,7 +93,7 @@ def main():
         gframes = None
         if a.renderer != "python":
             gframes = cpp_frames(W, H, a.fps, a.seconds, n, langs, contrib,
-                                 band=(a.band_height * ss, cal, streak, idle_h))
+                                 band=(a.band_height * ss, cal, streak, idle_h), einstein=a.einstein)
         if gframes is None:
             if a.renderer == "cpp":
                 return 1
@@ -159,7 +162,7 @@ def find_cpp():
     return None
 
 
-def cpp_frames(W, H, fps, seconds, n, langs, contrib, band=None):
+def cpp_frames(W, H, fps, seconds, n, langs, contrib, band=None, einstein=False):
     """C++ 판(GLES)으로 그린 프레임 목록. 프로그램이 없거나 실패하면 None
     band: (띠 높이, 달력 [(date, count)] 또는 None(가짜 잔디), 스트릭, 쉰 시간) → 아래에 은하수 띠를 붙인 판"""
     exe = find_cpp()
@@ -178,6 +181,8 @@ def cpp_frames(W, H, fps, seconds, n, langs, contrib, band=None):
             band_h, cal, streak, idle_h = band
             out_h = H + band_h
             cmd += ["--band", "--band-height", str(band_h), "--streak", str(streak), "--idle", repr(idle_h)]
+            if einstein:
+                cmd += ["--einstein"]
             if cal:
                 cal_path = os.path.join(tmp, "calendar.txt")
                 with open(cal_path, "w", encoding="utf-8") as f:

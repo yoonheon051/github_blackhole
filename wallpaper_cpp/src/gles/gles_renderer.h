@@ -60,6 +60,8 @@ public:
     void SetTint(const Rgb& tint);                      // 배경 빛 색
     // 우주 배경 그림에 빛을 더함 (그림판 크기 BGRA). 블랙홀 렌즈가 배경과 같이 휘게 비춤 (은하수 띠)
     bool AddToBackground(const std::vector<uint32_t>& add);
+    // 우주 배경 그림을 통째로 바꿈 (그림판 크기 BGRA). 렌즈를 CPU 에서 미리 입힌 배경 (아인슈타인 고리)
+    bool SetBackground(const std::vector<uint32_t>& pixels);
     bool ReplaceGeometry(const phys::HoleGeometry& baked, float scale, float kerr);
     float bakedScale() const { return scene_.scale; }
     float bakedKerr() const { return scene_.kerr; }
