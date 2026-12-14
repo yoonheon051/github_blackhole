@@ -63,7 +63,7 @@
      ```markdown
      <img src="https://raw.githubusercontent.com/<아이디>/github_blackhole/output/blackhole_galaxy.webp" width="100%" alt="github blackhole">
      ```
-   - 움직이는 WebP라 GIF(256색)보다 원반의 빛이 매끈하고 크기도 약 1/3이다. 같은 이름의 `.gif`도 올라가 있으니 WebP를 못 보여 주는 곳에서는 `.gif`를 쓴다.
+   - 움직이는 WebP라 GIF(256색)보다 원반의 빛이 매끈하다. 2배 크기(1680×600, 은하수 판 1680×768)라 화면 배율이 큰 노트북·폰에서도 선명하다. 같은 이름의 `.gif`도 올라가 있으니 WebP를 못 보여 주는 곳에서는 `.gif`를 쓴다.
 
 끝. 비공개 저장소·비공개 contribution까지 반영하고 싶으면 [4장](#4-깃허브-프로필에-달기-깃꾸)의 토큰 설정을, PC 배경화면은 [6장](#6-설치와-실행)(리눅스는 [6.1](#61-리눅스-우분투-2404-gnome))을 보면 된다.
 
