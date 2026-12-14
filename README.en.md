@@ -87,7 +87,7 @@ That's it.
 | --- | --- | --- |
 | `blackhole.gif` | 840×300, ~1 MB | Profile README (black hole only) |
 | `blackhole.webp`, `blackhole_galaxy.webp` | 1680×600 / 1680×768 | Same images as animated WebP at 2x: no 256-color banding, sharp on high-DPI screens (recommended) |
-| `blackhole_galaxy.gif` | 840×384 | Profile README, with the Milky Way crossing behind the black hole. Same band as the wallpaper; with a streak of 7+ days a satellite circles today's star once per loop. No event effects |
+| `blackhole_galaxy.gif` | 840×384 | Profile README, with the Milky Way crossing right behind the black hole, lensed into an Einstein ring around the shadow (`--no-einstein` for the old look). Same band as the wallpaper; with a streak of 7+ days a satellite circles today's star once per loop. No event effects |
 | `status.json` | - | Current languages, 7-day contributions, size, streak, idle hours, today's contributions, update time (the Linux wallpaper reads it when `gh` isn't available) |
 
 URL pattern: `https://raw.githubusercontent.com/<you>/github_blackhole/output/<file>`
