@@ -10,6 +10,7 @@
 
 #include "gfx/gpu.h"
 #include "physics/blackhole_model.h"
+#include "physics/sky_lens.h"
 #include "scene/background.h"
 #include "scene/effects.h"
 #include "scene/galaxy_band.h"
@@ -27,6 +28,7 @@ struct SceneParams {
     float dim = 1;       // 밝기 배율
     float scale = 1;     // 블랙홀 크기 비율
     float kerr = 0;      // 블랙홀 자전 빠르기 (0~1)
+    bool fullLens = false;   // 블랙홀 렌즈를 화면 전체에 (아인슈타인 고리. 비스듬한 은하수가 블랙홀 바로 뒤를 지날 때)
 };
 
 class Renderer {
@@ -77,6 +79,10 @@ private:
     bool CreateDiskTexture();
     bool CreateEffects();
     bool UploadGeometry(const phys::HoleGeometry& g, int size, Geometry& out);
+    bool CreateLensTable();
+    // 화면 전체 렌즈: 블랙홀 중심(그림판 px)과 충돌 변수 1 이 몇 px 인지
+    double LensPxPerB(const HoleLayout& hl) const;
+    void LensSplats(std::vector<std::vector<FxSplat>>& perBand) const;   // 움직이는 빛도 휜 하늘 자리로
 
     Gpu* gpu_ = nullptr;
     std::vector<HoleLayout> holes_;
@@ -90,7 +96,8 @@ private:
     ComPtr<ID3D11PixelShader> bgPs_, holePs_;
     ComPtr<ID3D11Buffer> holeCb_, bgCb_;
     Rgb tint_{};
-    ComPtr<ID3D11ShaderResourceView> bgSrv_, diskSrv_;
+    ComPtr<ID3D11ShaderResourceView> bgSrv_, diskSrv_, lensTableSrv_;
+    std::unique_ptr<phys::SkyLens> skyLens_;   // fullLens 일 때만
     ComPtr<ID3D11RasterizerState> raster_;
 
     // 사건 효과

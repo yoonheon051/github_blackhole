@@ -214,6 +214,14 @@ BandLayout MakeBandLayout(int left, int width, int monitorHeight, int workBottom
     return {left, workBottom - gap - h, width, h};
 }
 
+void BandThrough(BandLayout& b, float cx, float cy) {
+    const float ux = std::cos(b.angle), uy = std::sin(b.angle), nx = -uy, ny = ux;
+    const float mx = b.x + nx * b.h * 0.5f, my = b.y + ny * b.h * 0.5f;   // 가운데 줄 위 한 점
+    const float off = (cx - mx) * nx + (cy - my) * ny;
+    b.x = static_cast<int>(std::lround(b.x + nx * off));
+    b.y = static_cast<int>(std::lround(b.y + ny * off));
+}
+
 void BandFxFrame(const BandLayout& b, const BandLook& look, float& aspect, float& tx, float& ty) {
     const float unit = static_cast<float>(b.FxUnit());
     float u = 1, v = 0.5f;

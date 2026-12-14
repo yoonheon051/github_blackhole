@@ -40,7 +40,9 @@ struct HoleGeometry {
 
 // size: 그림 크기(px), scale: 블랙홀 크기 비율, spin: 블랙홀 자전 빠르기 (0~1)
 // cancel 이 true 가 되면 곧 멈추고 빈 그림(size 0)을 돌려줌 (화면이 없어졌을 때 기다리지 않게)
-HoleGeometry BakeGeometry(int size, double scale, double spin, const std::atomic<bool>* cancel = nullptr);
+// fullLens: 별빛 휘기를 정사각형 가장자리에서 줄이지 않음 (정사각형 밖도 같은 렌즈로 그릴 때: 아인슈타인 고리, SkyLens)
+HoleGeometry BakeGeometry(int size, double scale, double spin, const std::atomic<bool>* cancel = nullptr,
+                          bool fullLens = false);
 
 // 커 블랙홀 가장 안쪽 안정 궤도
 double KerrIsco(double a);

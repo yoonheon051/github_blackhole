@@ -32,6 +32,7 @@
 #include "gles/gles_renderer.h"
 #include "physics/blackhole_model.h"
 #include "physics/constants.h"
+#include "physics/sky_lens.h"
 #include "scene/background.h"
 #include "scene/galaxy_band.h"
 #include "scene/palette.h"
@@ -39,13 +40,10 @@
 using namespace bh;
 
 namespace {
-// 그림 전체에 입히는 블랙홀 렌즈 (--einstein). 픽셀마다 충돌 변수 b 의 빛이 꺾인 각 α(b) 로 원래 하늘 자리를 찾음
-//   원래 자리 = b − D·α (D: 관찰자 거리 = LENS_A, 슈바르츠실트 반지름 단위. 작은 각 근사. α 는 빛 궤도를 푼 표).
-//   b − D·α = 0 인 곳이 아인슈타인 고리, 그 안쪽은 반대편 하늘이 뒤집혀 보임
+// 그림 전체에 입히는 블랙홀 렌즈 (--einstein). 계산은 phys::SkyLens, 여기서는 그림판 px 로 옮김
 class SkyLens {
 public:
-    SkyLens(double cx, double cy, double pxPerB, double D)
-        : T_(phys::ComputePhotonTable()), cx_(cx), cy_(cy), pxPerB_(pxPerB), D_(D) {}
+    SkyLens(double cx, double cy, double pxPerB) : cx_(cx), cy_(cy), pxPerB_(pxPerB) {}
 
     // 그림 전체를 렌즈로 휜 하늘 (그림자 안은 검정, 하늘 밖은 거울처럼 접어 읽음)
     std::vector<uint32_t> Apply(const std::vector<uint32_t>& sky, int w, int h) const {
@@ -59,8 +57,9 @@ public:
         std::vector<uint32_t> out(sky.size(), 0xFF000000u);
         for (int y = 0; y < h; ++y) {
             for (int x = 0; x < w; ++x) {
+                const double rr = std::hypot(x - cx_, y - cy_);
                 double k = 0;
-                if (!SourceScale(x - cx_, y - cy_, k)) continue;   // 그림자 안 (블랙홀이 덮음)
+                if (rr < 1e-6 || !lens_.SourceRatio(rr / pxPerB_, k)) continue;   // 그림자 안 (블랙홀이 덮음)
                 const double sx = fold(cx_ + (x - cx_) * k, w), sy = fold(cy_ + (y - cy_) * k, h);
                 const int x0 = std::min(static_cast<int>(sx), w - 1), y0 = std::min(static_cast<int>(sy), h - 1);
                 const int x1 = std::min(x0 + 1, w - 1), y1 = std::min(y0 + 1, h - 1);
@@ -79,45 +78,18 @@ public:
         return out;
     }
 
-    // 하늘의 한 점(중심에서 dx, dy px)이 보이는 자리 중 밝은 쪽(고리 바깥, 같은 방향) — 위성 같은 움직이는 빛용
+    // 하늘의 한 점(중심에서 dx, dy px)이 보이는 자리 (고리 바깥 밝은 상) — 위성 같은 움직이는 빛용
     void Image(double& dx, double& dy) const {
         const double beta = std::hypot(dx, dy) / pxPerB_;
         if (beta < 1e-9) return;
-        double lo = phys::B_CRIT * 1.001, hi = beta + D_ + 4;   // b − D·α(b) 는 고리 바깥에서 늘어남
-        for (int i = 0; i < 60; ++i) {
-            const double mid = 0.5 * (lo + hi);
-            double a = 0;
-            if (!Defl(mid, a) || mid - D_ * a < beta) lo = mid;
-            else hi = mid;
-        }
-        const double k = hi / beta;
+        const double k = lens_.ImageB(beta) / beta;
         dx *= k;
         dy *= k;
     }
 
 private:
-    bool Defl(double b, double& a) const {
-        if (b >= T_.bgrid.back()) {   // 표보다 멀면 약한 렌즈
-            a = 2.0 / b;
-            return true;
-        }
-        const size_t j = std::upper_bound(T_.bgrid.begin(), T_.bgrid.end(), b) - T_.bgrid.begin();
-        if (j == 0 || std::isnan(T_.defl[j - 1]) || std::isnan(T_.defl[j])) return false;   // 빨려 들어감
-        const double t = (b - T_.bgrid[j - 1]) / (T_.bgrid[j] - T_.bgrid[j - 1]);
-        a = T_.defl[j - 1] + (T_.defl[j] - T_.defl[j - 1]) * t;
-        return true;
-    }
-    // 보이는 자리(중심에서 dx, dy px) → 원래 하늘 자리 = 중심 + (dx, dy) × k
-    bool SourceScale(double dx, double dy, double& k) const {
-        const double rr = std::hypot(dx, dy), b = rr / pxPerB_;
-        double a = 0;
-        if (rr < 1e-6 || !Defl(b, a)) return false;
-        k = (b - D_ * a) / b;
-        return true;
-    }
-
-    phys::PhotonTable T_;
-    double cx_, cy_, pxPerB_, D_;
+    phys::SkyLens lens_;
+    double cx_, cy_, pxPerB_;
 };
 }  // namespace
 
@@ -243,18 +215,12 @@ int main(int argc, char** argv) {
     const double hx = cw / 2 - size / 2 + hc, hy = ch / 2 - size / 2 + hc;   // 블랙홀 중심 (그림판 px)
     // 충돌 변수 1 이 몇 px 인지 (BakeGeometry 와 같은 눈금)
     std::unique_ptr<SkyLens> lens;
-    if (einstein) lens = std::make_unique<SkyLens>(hx, hy, hc * scale * (phys::HORIZON / phys::B_CRIT), phys::LENS_A);
+    if (einstein) lens = std::make_unique<SkyLens>(hx, hy, hc * scale * (phys::HORIZON / phys::B_CRIT));
     BandLayout diag{};   // 비스듬한 띠 (결과 그림 좌표)
     if (band && !flatBand) {
         // 그림이 낮고 넓어서 배경화면(모니터 높이 22%)보다 두껍게: 결과 높이의 약 31%
         diag = MakeBandLayout(0, W, static_cast<int>(outH * 1.4f), outH, true);
-        if (einstein) {   // 띠 가운데 줄이 블랙홀 중심(W/2, H/2)을 지나게 두께 방향으로 옮김
-            const float ux = std::cos(diag.angle), uy = std::sin(diag.angle), nx = -uy, ny = ux;
-            const float mx = diag.x + nx * diag.h * 0.5f, my = diag.y + ny * diag.h * 0.5f;   // 가운데 줄 위 한 점
-            const float off = (W / 2.0f - mx) * nx + (H / 2.0f - my) * ny;
-            diag.x = static_cast<int>(std::lround(diag.x + nx * off));
-            diag.y = static_cast<int>(std::lround(diag.y + ny * off));
-        }
+        if (einstein) BandThrough(diag, W / 2.0f, H / 2.0f);   // 띠 가운데 줄이 블랙홀 중심을 지나게
         std::vector<uint32_t> local(static_cast<size_t>(diag.w) * diag.h);
         BandLook ml = MakeBandLook(gs, true);
         PaintBand(ml, diag.w, diag.h, local.data(), static_cast<size_t>(diag.w));

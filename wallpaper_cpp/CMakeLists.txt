@@ -57,6 +57,7 @@ add_executable(blackhole_wallpaper WIN32
     src/gfx/renderer.cpp
     src/physics/fft.cpp
     src/physics/blackhole_model.cpp
+    src/physics/sky_lens.cpp
     src/scene/palette.cpp
     src/scene/background.cpp
     src/scene/quality.cpp

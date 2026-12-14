@@ -34,6 +34,9 @@ struct BandLayout {
 //   diagonal = true : 실제 은하수처럼 왼쪽 아래에서 오른쪽 위로 화면을 비스듬히 가로지름 (블랙홀 뒤를 지나 렌즈에 휨)
 BandLayout MakeBandLayout(int left, int width, int monitorHeight, int workBottom, bool diagonal = false);
 
+// 비스듬한 띠를 두께 방향으로 옮겨 가운데 줄이 (cx, cy) 를 지나게 (블랙홀 바로 뒤로: 아인슈타인 고리)
+void BandThrough(BandLayout& b, float cx, float cy);
+
 // 멈춰 있는 그림을 정하는 값 (이 값이 같으면 다시 그리지 않음)
 struct BandLook {
     std::vector<int> calendar;   // calendarStart 부터 하루씩
