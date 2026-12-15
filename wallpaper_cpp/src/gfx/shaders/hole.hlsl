@@ -1,4 +1,4 @@
-// 블랙홀 한 프레임 (render.py BlackHoleRenderer.compute + 예전 blackhole.py MonitorHole.draw 를 옮긴 것)
+// 블랙홀 한 프레임
 // 무거운 빛 길 계산은 C++ 가 켤 때 미리 해서 텍스처로 넘겨 줌 (physics/blackhole_model.cpp).
 // 여기서는 매 프레임 바뀌는 것만: 원반 무늬 회전, 언어 색 섞기, 합성, 별빛이 휜 배경 위에 얹기
 #include "common.hlsli"
@@ -14,7 +14,7 @@ static const int TEX_P = 1024;
 static const float HORIZON = 0.24;   // 그림자 반지름 (창 반지름 대비)
 
 float3 PaletteColor(float angle) {
-    // 언어마다 비중만큼 원반 둘레를 나눠 맡고, 경계에서 부드럽게 섞임 (render.py palette_colors)
+    // 언어마다 비중만큼 원반 둘레를 나눠 맡고, 경계에서 부드럽게 섞임
     if (gCount <= 1) return gPalette[0].rgb;
     float3 acc = 0;
     float norm = 0, cum = 0;
@@ -31,7 +31,7 @@ float3 PaletteColor(float angle) {
 
 float DiskTexture(float dPhi, float dOm, int row) {
     // 원반 무늬 표를 원반 회전대로 돌려서 읽음. 안쪽이 빨리 돌아 결이 늘어나며 흐름.
-    // 계속 돌리면 결이 동심원처럼 감기므로, 시간 차를 둔 두 장을 번갈아 섞음 (render.py _disk_tex)
+    // 계속 돌리면 결이 동심원처럼 감기므로, 시간 차를 둔 두 장을 번갈아 섞음
     float pc = dPhi * (TEX_P / (2 * PI));
     float acc = 0, w2 = 0;
     [unroll] for (int layer = 0; layer < 2; ++layer) {
@@ -53,7 +53,7 @@ float DiskTexture(float dPhi, float dOm, int row) {
 }
 
 float3 LensedBackground(int2 p) {
-    // 블랙홀 근처 배경 별빛을 휘게 (render.py BlackHoleRenderer.lens: 4점 선형 보간)
+    // 블랙홀 근처 배경 별빛을 휘게 (4점 선형 보간)
     if (gBlackBg & 1) return 0;
     uint2 dims = SpaceSize();
     if (gBlackBg & 2) {
@@ -69,7 +69,7 @@ float3 LensedBackground(int2 p) {
     float2 l = clamp(gLens.Load(int3(p, 0)), 0, n - 1.001);
     int2 q = int2(l);
     float2 f = l - q;
-    int2 o = gOrigin + q;   // 그림판 밖은 검정 (render.py 와 같음)
+    int2 o = gOrigin + q;   // 그림판 밖은 검정
     float3 c00 = SpaceRaw(o, dims), c10 = SpaceRaw(o + int2(1, 0), dims);
     float3 c01 = SpaceRaw(o + int2(0, 1), dims), c11 = SpaceRaw(o + int2(1, 1), dims);
     float3 raw = c00 * (1 - f.x) * (1 - f.y) + c10 * f.x * (1 - f.y) + c01 * (1 - f.x) * f.y + c11 * f.x * f.y;
@@ -80,7 +80,7 @@ float3 LensedBackground(int2 p) {
 }
 
 float FlareGlowShape(int2 p) {
-    // 플레어 주변 빛: 빛 고리 + 원반 안쪽 선 (effects.py _glow_shape, 원반 선 방향으로 길쭉한 칸 안)
+    // 플레어 주변 빛: 빛 고리 + 원반 안쪽 선 (원반 선 방향으로 길쭉한 칸 안)
     const float H = HORIZON;
     float scale = gFxGlow.a;
     float c = (gSize - 1) * 0.5;
@@ -119,7 +119,7 @@ float3 Hole(int2 p) {
         col = (PaletteColor(dPhi - gColorRot) * lDisk + PaletteColor(th) * lRing) / max(lDisk + lRing, 1e-6);
     }
 
-    // 원반과 번짐의 빛을 '더해서' 하나의 빛으로 합친 뒤 그림자 위에 얹음 (render.py _composite)
+    // 원반과 번짐의 빛을 '더해서' 하나의 빛으로 합친 뒤 그림자 위에 얹음
     float light = lDisk + lRing;
     float aLight = saturate(light * 1.8);
     float inten = clamp(light, 0, 1.5);

@@ -1,5 +1,5 @@
 #pragma once
-// 별이 박힌 우주 배경 (render.py make_space_background 를 옮긴 것)
+// 별이 박힌 우주 배경
 // 켤 때 CPU 로 한 번만 만들어 GPU 텍스처로 올림. 블랙홀 주변 언어 색 빛은 셰이더가 더함 (색이 바뀌어도 다시 만들지 않게)
 #include <cstdint>
 #include <vector>

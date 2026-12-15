@@ -1,4 +1,9 @@
 // 깃허브 프로필 GIF 의 프레임을 GLES 로 그림 (tools/make_profile.py 가 불러 씀)
+//   blackhole_profile_frames --fetch-github <폴더> [--login 아이디] [--lang ...] [--contrib N]
+//       깃허브 값만 조회해서 <폴더>/status.json, <폴더>/lang.txt(--lang 모양, 비중은 유효 숫자 6자리),
+//       <폴더>/calendar.txt(아래 --calendar 모양)를 쓰고 끝냄.
+//       --login 이 없으면 gh 로그인한 본인(비공개 포함). 하나라도 실패하면 아무것도 쓰지 않고 1 로 끝남.
+//       --lang / --contrib 로 정한 값은 조회하지 않음 (--contrib 를 정하면 잔디도 조회하지 않아서 calendar.txt 가 없음)
 //   blackhole_profile_frames --out frames.rgb [--width 840] [--height 300] [--fps 12] [--seconds 5]
 //       [--lang Python:0.6,Kotlin:0.4] [--contrib 40] [--frames n]
 //       [--band [--band-height 84] [--calendar 파일 | --fake-calendar] [--streak N] [--idle H]]
@@ -10,12 +15,12 @@
 //   --calendar 파일: 첫 줄 시작 날짜(YYYY-MM-DD), 그다음 하루씩 contribution 수 (공백·줄바꿈으로 나눔)
 //   스트릭 7일 이상이면 오늘 별 둘레를 위성이 돎 (한 바퀴 = 반복 길이라 이음매 없음)
 // 결과: 프레임 n 장(기본 round(fps × seconds), 최소 2. --frames 로 정할 수 있음)의 RGB 바이트를 위에서 아래 순서로 이어 붙인 파일.
-// 그림 구성은 make_profile.py 의 Python 판과 같음:
+// 그림 구성:
 //   - 블랙홀 = int(세로 × 1.9) 짝수 px (원반 선이 화면 양옆까지 뻗게), 크기 비율 = contribution 크기 × 0.72
 //   - 그림판 = max(가로, 블랙홀) × max(세로, 블랙홀) 에 가운데 두고 그린 뒤 가운데 가로 × 세로 를 자름
 //   - 자전·식음·사건 효과 없음, 배경 빛 = 팔레트 평균색
 //   - 이음매 없는 반복: t 의 모습과 t + 한 바퀴 의 모습을 t/한 바퀴 비율로 섞음
-// GPU 가 없는 Actions 에서도 Mesa llvmpipe 로 돌고, Python 판보다 훨씬 빠름.
+// GPU 가 없는 Actions 에서도 Mesa llvmpipe 로 돎.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -28,6 +33,7 @@
 #include <memory>
 
 #include "egl_offscreen.h"
+#include "github_values.h"
 #include "github/github_calc.h"
 #include "gles/gles_renderer.h"
 #include "physics/blackhole_model.h"
@@ -124,10 +130,92 @@ void AddSplat(std::vector<float>& acc, int w, int h, float x, float y, float sig
     }
 }
 
+// JSON 숫자: digits 자리에서 반올림 (0.850 → 0.85)
+std::string Num(double v, int digits) {
+    const double k = std::pow(10.0, digits);
+    char buf[48];
+    std::snprintf(buf, sizeof(buf), "%.12g", std::round(v * k) / k);
+    return buf;
+}
+
+// --fetch-github: 깃허브 값 → dir/status.json (output 브랜치에 같이 올라감. 리눅스 배경화면이 gh 없을 때 읽음),
+//                 dir/calendar.txt (은하수 띠 판 --calendar 용)
+int FetchGithub(const std::string& dir, const std::string& login, const std::string& lang, bool hasLang, int contrib,
+                bool hasContrib) {
+    lnx::ProfileFixed fixed;
+    if (hasLang) fixed.lang = lang;
+    if (hasContrib) fixed.contrib = contrib;
+    lnx::ProfileValues v;
+    std::string err;
+    if (!lnx::FetchProfileValues(login, fixed, v, err)) {
+        std::fprintf(stderr, "깃허브 확인 실패, 아무것도 만들지 않음: %s\n", err.c_str());
+        return 1;
+    }
+    const float scale = ContribToScale(v.contrib);
+    std::string js = "{\"languages\": {";
+    for (size_t i = 0; i < v.langs.size(); ++i) {
+        js += (i ? ", " : "") + JsonQuote(v.langs[i].first) + ": " + Num(v.langs[i].second, 3);
+    }
+    js += "}, \"languages_text\": " + JsonQuote(v.langs.empty() ? "" : DescribeLangs(v.langs)) +
+          ", \"contributions_7d\": " + std::to_string(v.contrib) + ", \"scale\": " + Num(scale, 3) +
+          ", \"updated_at\": " + JsonQuote(IsoUtc(UnixNow()));
+    if (!v.calendar.empty()) {
+        js += ", \"streak\": " + std::to_string(v.streak) + ", \"idle_h\": " + Num(v.idleH, 2) +
+              ", \"today\": " + std::to_string(v.calendar.back().count) +
+              ", \"date\": " + JsonQuote(DayToIso(v.calendar.back().day));
+    }
+    js += "}";
+    std::string langText;   // 그리기용 (유효 숫자 6자리. status.json 은 소수 셋째 자리까지라 색이 아주 조금 달라짐)
+    for (const auto& [name, w] : v.langs) {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), ":%.6g", static_cast<double>(w));
+        langText += (langText.empty() ? "" : ",") + name + buf;
+    }
+    std::string cal;
+    if (!v.calendar.empty()) {   // 하루도 빠짐없이 이어진다고 보고 씀 (깃허브 잔디는 빈 날도 0 으로 줌)
+        cal = DayToIso(v.calendar.front().day) + "\n";
+        int day = v.calendar.front().day;
+        for (const auto& dc : v.calendar) {
+            for (; day < dc.day; ++day) cal += "0 ";
+            cal += std::to_string(dc.count) + " ";
+            day = dc.day + 1;
+        }
+        cal.back() = '\n';
+    }
+    // 다 만든 뒤에 씀
+    {
+        std::ofstream f(dir + "/status.json", std::ios::binary | std::ios::trunc);
+        if (!(f << js << "\n")) {
+            std::fprintf(stderr, "쓰지 못함: %s/status.json\n", dir.c_str());
+            return 1;
+        }
+    }
+    {
+        std::ofstream f(dir + "/lang.txt", std::ios::binary | std::ios::trunc);
+        if (!(f << langText << "\n")) {
+            std::fprintf(stderr, "쓰지 못함: %s/lang.txt\n", dir.c_str());
+            return 1;
+        }
+    }
+    if (!cal.empty()) {
+        std::ofstream f(dir + "/calendar.txt", std::ios::binary | std::ios::trunc);
+        if (!(f << cal)) {
+            std::fprintf(stderr, "쓰지 못함: %s/calendar.txt\n", dir.c_str());
+            return 1;
+        }
+    }
+    std::printf("언어: %s  최근 %d일 contribution: %d  크기: %.2f", DescribeLangs(v.langs).c_str(), phys::CONTRIB_DAYS,
+                v.contrib, scale);
+    if (!v.calendar.empty()) std::printf("  스트릭: %d일  쉰 시간: %.1fh", v.streak, v.idleH);
+    std::printf("\n");
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
-    std::string out, lang, calendarPath;
+    std::string out, lang, calendarPath, fetchDir, login;
+    bool hasLang = false, hasContrib = false;
     int W = 840, H = 300, fps = 12, contrib = 0, frames = 0, bandH = 84, streak = 0;
     double seconds = 5.0, idle = 0;
     bool band = false, fakeCalendar = false, flatBand = false, einstein = false;
@@ -139,8 +227,10 @@ int main(int argc, char** argv) {
         else if (a == "--height") H = std::atoi(next().c_str());
         else if (a == "--fps") fps = std::atoi(next().c_str());
         else if (a == "--seconds") seconds = std::atof(next().c_str());
-        else if (a == "--lang") lang = next();
-        else if (a == "--contrib") contrib = std::atoi(next().c_str());
+        else if (a == "--lang") lang = next(), hasLang = true;
+        else if (a == "--contrib") contrib = std::atoi(next().c_str()), hasContrib = true;
+        else if (a == "--fetch-github") fetchDir = next();
+        else if (a == "--login") login = next();
         else if (a == "--frames") frames = std::atoi(next().c_str());
         else if (a == "--band") band = true;
         else if (a == "--band-height") bandH = std::atoi(next().c_str());
@@ -155,6 +245,7 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
+    if (!fetchDir.empty()) return FetchGithub(fetchDir, login, lang, hasLang, contrib, hasContrib);
     if (out.empty() || W < 16 || H < 16 || W > 8192 || H > 8192 || fps < 1 || fps > 60 ||
         !std::isfinite(seconds) || seconds <= 0 || seconds > 60 || frames < 0 || frames > 3600 ||
         (band && (bandH < 16 || bandH > 1024)) || !std::isfinite(idle)) {
@@ -287,7 +378,7 @@ int main(int argc, char** argv) {
         const std::vector<uint32_t> a = r.ReadPixelsBgra();
         r.Draw(t * phys::SPIN_SPEED);
         const std::vector<uint32_t> b = r.ReadPixelsBgra();
-        const double k = t / seconds;   // make_profile.py: (1 - k) × 한 바퀴 뒤 + k × 지금
+        const double k = t / seconds;   // (1 - k) × 한 바퀴 뒤 + k × 지금
         unsigned char* p = rgb.data();
         if (band && !flatBand) {   // 위성: 띠 자기 좌표 → 결과 그림 좌표
             std::fill(acc.begin(), acc.end(), 0.0f);

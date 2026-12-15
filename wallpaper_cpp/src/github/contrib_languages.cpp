@@ -5,21 +5,26 @@
 namespace bh {
 namespace {
 
-// 저장소별로 센 contribution 종류. 응답도 이 순서로 읽음 (triggers.py _LANG_KINDS 와 같은 순서라야
-// 점수가 같은 언어끼리의 순서도 같아짐)
+// 저장소별로 센 contribution 종류. 응답도 이 순서로 읽음 (점수가 같은 언어끼리는 처음 나온 순서를 따름)
 constexpr const char* kKinds[] = {"commitContributionsByRepository", "issueContributionsByRepository",
                                   "pullRequestContributionsByRepository",
                                   "pullRequestReviewContributionsByRepository"};
 
 }  // namespace
 
-const char* const kContribLanguagesQuery =
-    "query($from: DateTime!, $to: DateTime!) { viewer { contributionsCollection(from: $from, to: $to) { "
+const char* const kContribLanguagesFields =
     "commitContributionsByRepository { repository { primaryLanguage { name } } contributions { totalCount } } "
     "issueContributionsByRepository { repository { primaryLanguage { name } } contributions { totalCount } } "
     "pullRequestContributionsByRepository { repository { primaryLanguage { name } } contributions { totalCount } } "
-    "pullRequestReviewContributionsByRepository { repository { primaryLanguage { name } } contributions { totalCount } } "
-    "} } }";
+    "pullRequestReviewContributionsByRepository { repository { primaryLanguage { name } } contributions { totalCount } }";
+
+std::string ContributionsQuery(const std::string& fields, bool byLogin) {
+    return std::string("query($from: DateTime!, $to: DateTime!") + (byLogin ? ", $login: String!" : "") + ") { " +
+           (byLogin ? "user(login: $login)" : "viewer") + " { contributionsCollection(from: $from, to: $to) { " +
+           fields + " } } }";
+}
+
+const std::string kContribLanguagesQuery = ContributionsQuery(kContribLanguagesFields, false);
 
 std::vector<std::pair<std::string, double>> ContributionLanguageScores(const json::Value& collection) {
     std::vector<std::pair<std::string, double>> score;

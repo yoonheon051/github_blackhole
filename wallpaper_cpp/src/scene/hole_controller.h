@@ -1,5 +1,5 @@
 #pragma once
-// 깃허브 상태가 정한 '목표'로 블랙홀을 부드럽게 바꿈 (예전 Python 판 blackhole.py HoleController 를 옮긴 것)
+// 깃허브 상태가 정한 '목표'로 블랙홀을 부드럽게 바꿈
 //   - 색: 매 프레임 조금씩 목표 비중으로 섞음 (1.5초 시간 상수)
 //   - 회전: 스트릭에 따라 빨라짐. 시간 대신 '돈 양(phase)'을 쌓아서 속도가 바뀌어도 튀지 않음 (3초)
 //   - 열기: 오래 쉬면 식음 (4초). 0.02 단위로만 바뀜
@@ -25,7 +25,7 @@ public:
     void SetTargets(const HoleTargets& t) { target_ = t; }
     void Update(double dt);
 
-    double tw() const;   // 원반이 돈 양 (render.py 의 t × SPIN_SPEED)
+    double tw() const;   // 원반이 돈 양 (초 × SPIN_SPEED)
 
     // 지금 그릴 값
     Palette palette() const;   // 식은 정도까지 반영

@@ -1,6 +1,6 @@
 #pragma once
 // 깃허브 상태와 state.json 읽기
-//   state.json: 깃허브 확인에 성공할 때마다 저장 (C++ github/triggers.* 와 Python triggers.py 가 같은 모양으로 씀).
+//   state.json: 깃허브 확인에 성공할 때마다 저장 (github/triggers.* 가 씀. 리눅스 values.json 도 같은 모양).
 //   켤 때 첫 값으로 씀
 #include <optional>
 #include <string>

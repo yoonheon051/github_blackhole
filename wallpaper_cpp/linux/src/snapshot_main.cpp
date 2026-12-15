@@ -1,13 +1,11 @@
 // GLES 렌더러 확인용 스냅숏 (Windows 판 blackhole.exe --snapshot 과 옵션·결과가 같음)
 //   blackhole_gles_snapshot --snapshot a.bmp [--size 864] [--t 1.3] [--black]
 //       [--lang Python:3,Kotlin:1] [--contrib 40] [--streak 10] [--idle 120] [--today 8]
-//       [--fx commit:3,merge:1] [--fx-rand 파일]
-// tests/compare_python.py, tests/compare_effects.py 에 --exe 로 넘기면 Python 판과 비교할 수 있음.
+//       [--fx commit:3,merge:1]
 // 리눅스 판·프로필 GIF 가 쓰는 셰이더(gles/shaders)를 GPU 없는 곳에서도 그대로 시험하려고 만듦.
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
 #include <string>
 #include <vector>
 
@@ -22,7 +20,7 @@
 using namespace bh;
 
 int main(int argc, char** argv) {
-    std::string out, lang, fxSpec, fxRand;
+    std::string out, lang, fxSpec;
     int size = 864, contrib = -1, streak = -1, today = -1;
     double t = 1.3, idle = -1;
     bool black = false;
@@ -39,7 +37,6 @@ int main(int argc, char** argv) {
         else if (a == "--idle") idle = std::atof(next().c_str());
         else if (a == "--today") today = std::atoi(next().c_str());
         else if (a == "--fx") fxSpec = next();
-        else if (a == "--fx-rand") fxRand = next();
         else {
             std::fprintf(stderr, "모르는 옵션: %s\n", a.c_str());
             return 2;
@@ -80,12 +77,6 @@ int main(int argc, char** argv) {
     if (!fxSpec.empty() || s.today > 0) {
         // 0초에 사건 → t 초까지 30fps 로 진행한 효과 (main.cpp RunSnapshot 과 같음)
         HoleEffects fx;
-        if (!fxRand.empty()) {
-            std::ifstream in(fxRand);
-            std::vector<double> vals;
-            for (double v; in >> v;) vals.push_back(v);
-            fx.random().SetReplay(std::move(vals));
-        }
         fx.SetAmbient(std::max(s.today, 0), 0.0);
         size_t pos = 0;
         while (pos < fxSpec.size()) {

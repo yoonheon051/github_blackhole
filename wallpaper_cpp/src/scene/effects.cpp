@@ -10,8 +10,7 @@ namespace {
 
 using namespace phys;
 
-// effects.py 위쪽 설정값과 같아야 함
-const double TILT = std::sin(DISK_INCL_DEG * kPi / 180);   // render.py DISK_TILT
+const double TILT = std::sin(DISK_INCL_DEG * kPi / 180);   // 원반 기울기
 constexpr double ISCO = HORIZON * 1.3;                     // 가장 안쪽 안정 궤도. 여기서부터 곤두박질침
 constexpr Rgb REDSHIFT_TINT{1.0f, 0.25f, 0.08f};           // 지평선 근처에서 붉어지는 색
 constexpr size_t MAX_PARTICLES = 24;
@@ -42,13 +41,6 @@ Rgb Mix(const Rgb& a, float ka, float add) {   // a·ka + add
 }
 
 }  // namespace
-
-double FxRandom::Uniform(double lo, double hi) {
-    double v;
-    if (pos_ < replay_.size()) v = replay_[pos_++];
-    else v = std::uniform_real_distribution<double>(0.0, 1.0)(gen_);
-    return lo + (hi - lo) * v;
-}
 
 // ---------------- 사건 → 효과 ----------------
 void HoleEffects::Trigger(const std::string& kind, int n, double now) {
@@ -135,7 +127,7 @@ void HoleEffects::Clear() {
 
 // ---------------- 빛 점 만들기 ----------------
 void HoleEffects::ToPicture(double x, double y, float& px, float& py) const {
-    // 원반 좌표 → 그림 좌표 (effects.py _to_pixel 에서 반 해상도 변환만 뺀 것)
+    // 원반 좌표 → 그림 좌표
     const double cr = std::cos(ROLL_DEG * kPi / 180), sr = std::sin(ROLL_DEG * kPi / 180);
     px = static_cast<float>((x * cr + y * sr) * scale_);
     py = static_cast<float>((-x * sr + y * cr) * scale_);

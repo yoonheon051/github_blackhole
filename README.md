@@ -150,7 +150,7 @@
 
 ### 2.6 물리: 어떻게 계산했고, 현실과 어디가 다른가
 
-그림은 "실제 물리로 계산한 뼈대" 위에 "보기 좋게 만든 살"을 얹은 것이다. 코드는 `wallpaper_cpp/src/physics/blackhole_model.cpp`(C++ 판)와 `render.py`(Python 판)에 있고, 두 판이 같은 값을 내는지 CI가 비교한다. 길이는 모두 슈바르츠실트 반지름(rs, 사건의 지평선 반지름) 단위다.
+그림은 "실제 물리로 계산한 뼈대" 위에 "보기 좋게 만든 살"을 얹은 것이다. 코드는 `wallpaper_cpp/src/physics/blackhole_model.cpp`에 있고, Windows·리눅스·프로필이 같이 쓴다. 길이는 모두 슈바르츠실트 반지름(rs, 사건의 지평선 반지름) 단위다.
 
 #### 계산으로 나오는 부분
 
@@ -174,7 +174,7 @@
 | 원반 색 | 깃허브 언어 색. 언어마다 원반 둘레를 나눠 맡는다 | 온도에 따른 흑체 색. 별 질량 블랙홀이면 X선, 거대 블랙홀이면 자외선이 대부분이라 눈으로 보면 푸르스름한 흰색이다 |
 | 원반 밝기 분포 | 반지름의 0.4제곱에 반비례(`(r_in/r)^0.4`)해서 바깥까지 꽤 밝다 | 얇은 원반 이론(노비코프-손)에서는 대략 r^-3으로 떨어지고 안쪽 끝에서 0이 된다. 실제로는 안쪽만 밝은 좁은 고리에 가깝다 |
 | 원반 안쪽 끝 | 자전하지 않을 때 2.3 rs(`R_IN`). 자전하면 2.3 × (ISCO/6)^0.6으로, 줄어드는 비율을 일부러 누그러뜨렸다 | 자전하지 않으면 ISCO인 3 rs보다 안쪽에는 원반이 없다. 이 그림은 원반을 0.7 rs 더 안쪽까지 그린다 |
-| 원반 무늬 | 미리 만든 잡음 무늬(`gen_disk_noise.py`)를 케플러 속도로 돌리고, 두 장을 9초 주기로 번갈아 섞어 무늬가 끝없이 감기지 않게 했다 | 자기장과 난류로 뭉치고 흩어지는 가스. 시뮬레이션하려면 슈퍼컴퓨터가 필요하다 |
+| 원반 무늬 | 미리 만들어 둔 잡음 무늬(`physics/disk_noise_data.h`)를 케플러 속도로 돌리고, 두 장을 9초 주기로 번갈아 섞어 무늬가 끝없이 감기지 않게 했다 | 자기장과 난류로 뭉치고 흩어지는 가스. 시뮬레이션하려면 슈퍼컴퓨터가 필요하다 |
 | 원반 두께 | 두께 0인 면 | 얇아도 두께가 있고, 안쪽은 부풀어 오른다 |
 | 자전하는 블랙홀 | 빛 길은 자전하지 않는 블랙홀로 계산하고, 그림자 양 끝만 커 블랙홀 값에 맞게 좌표를 늘이고 줄여서 흉내 낸다 | 빛 길 자체가 비틀리고(끌림 효과), 원반 상 모양도 좌우가 다르게 일그러진다 |
 | 관측자 거리 | 원반·그림자는 관측자가 무한히 먼 곳에 있다고 보고 계산한다. 뒤쪽 별빛 휘기만 관측자를 9 rs 거리에 둔다 | 한 관측자가 둘을 다 본다. 관측자가 무한히 멀면 아인슈타인 고리도 그림자에서 한없이 멀어져 화면 밖으로 나간다. 반대로 관측자가 정말 9 rs에 있으면 원반이 원근 때문에 훨씬 크고 다르게 일그러져 보인다. 고리를 그림자 둘레에 보이게 하려고 둘을 나눴다 |
@@ -186,7 +186,7 @@
 
 ## 3. 언어별 색상
 
-> 임시 미리보기다. `tools/make_previews.py`로 다시 만들 수 있다 (numpy, Pillow 필요).
+> 예전에 찍어 둔 미리보기 그림이다 (지금 판과 눈으로 구별되지 않을 만큼 같다). 다시 찍으려면 리눅스 빌드의 스냅숏 프로그램을 쓴다 (`./build_linux/blackhole_gles_snapshot --lang Kotlin --snapshot a.bmp`).
 > 색은 깃허브 linguist 색을 가장 밝은 채널이 1이 되도록 밝혀서 쓴다.
 
 <table>
@@ -222,7 +222,7 @@
   </tr>
 </table>
 
-표에 없는 언어 중 `triggers.py`의 `LANG_COLORS`에 있는 것(PowerShell, Ruby, PHP, Svelte, Lua, R, Scala, Objective-C, Batchfile)도 같은 방식으로 색이 정해진다. 목록에 없는 언어는 기본색을 쓴다.
+표에 없는 언어 중 색 표(`wallpaper_cpp/src/scene/palette.cpp`)에 있는 것(PowerShell, Ruby, PHP, Svelte, Lua, R, Scala, Objective-C, Batchfile)도 같은 방식으로 색이 정해진다. 목록에 없는 언어는 기본색을 쓴다.
 
 ## 4. 깃허브 프로필에 달기 (깃꾸)
 
@@ -266,16 +266,11 @@ GIF 옆에 `status.json`(언어별 비중, 7일 contribution, 크기, 스트릭,
 | --- | --- |
 | `wallpaper_cpp/` | Windows 움직이는 배경화면 (C++ / Direct3D 11). 자세한 내용은 [wallpaper_cpp/README.md](wallpaper_cpp/README.md) |
 | `wallpaper_cpp/linux/` | 리눅스(GNOME) 배경화면 `blackhole_linux`(정지 배경 또는 Hanabi용 반복 영상)와 프로필 프레임 프로그램 `blackhole_profile_frames` (C++ / OpenGL ES) |
-| `render.py` | 블랙홀·우주 배경 계산의 Python 기준판 (numpy). C++ 판 수치 비교와 README 이미지에 씀 |
-| `triggers.py` | 깃허브 언어 → 색, 최근 7일 contribution → 크기, 스트릭·쉰 시간. 프로필 GIF가 깃허브를 조회할 때 씀 |
-| `effects.py` | 사건 효과 (감겨 드는 가스, 핫스팟 플레어). README 이미지와 C++ 판 비교 시험의 기준 |
-| `tools/make_profile.py` | 프로필용 움직이는 GIF·WebP와 `status.json` 생성 (깃허브 조회는 `triggers.py`, 프레임은 C++ 판 `blackhole_profile_frames`) |
-| `tools/make_previews.py` | README 미리보기 이미지 생성 |
-| `tools/make_event_previews.py` | README 사건 효과 이미지(`docs/gallery/events.png`) 생성 |
+| `tools/make_profile.py` | 프로필용 움직이는 GIF·WebP와 `status.json` 생성. 깃허브 조회와 그리기는 C++ `blackhole_profile_frames`가 하고, 이 스크립트는 GIF·WebP로 묶기만 한다 |
 | `.github/workflows/profile.yml` | 6시간마다 프로필 GIF를 다시 만들어 `output` 브랜치에 올림. GIF 프레임용 C++ 판을 먼저 빌드함 (빌드가 실패하면 그 회차는 올리지 않음) |
 | `.github/workflows/wallpaper_exe.yml` | `wallpaper_cpp/`가 바뀌면 `blackhole.exe`를 빌드해 [`wallpaper` 릴리스](../../releases/tag/wallpaper)에 올림 |
-| `.github/workflows/ci.yml` | PR마다 리눅스·Windows 빌드, C++ 판이 Python 판과 같은 값을 내는지 수치 비교(`wallpaper_cpp/tests/check_parity.py`) |
-| `requirements.txt` | Python 도구(`make_profile.py`, 비교 검사, README 이미지)가 쓰는 패키지 (numpy, Pillow) |
+| `.github/workflows/ci.yml` | PR마다 리눅스·Windows 빌드, 셰이더 설정값 시험, 화질 단계 시험, 깃허브 조회, 스냅숏·짧은 영상·프로필 이미지 |
+| `requirements.txt` | `make_profile.py`가 쓰는 패키지 (numpy, Pillow) |
 | `docs/` | README 이미지 |
 
 ## 6. 설치와 실행
@@ -410,7 +405,7 @@ systemctl --user daemon-reload && systemctl --user enable --now github-blackhole
 
 ## 7. 설정값
 
-`render.py` 위쪽: 모양 설정. C++ 판(Windows·리눅스)은 같은 값을 `wallpaper_cpp/src/physics/constants.h`에 두고 있어서, 바꾸면 두 곳을 같이 고친다 (셰이더에 적힌 값까지 같은지 CI가 `wallpaper_cpp/tests/check_parity.py`로 확인한다). 화면 대비 크기(`kSizeRatio`)는 `wallpaper_cpp/src/main.cpp`, 초당 프레임은 `--fps`로 정한다
+`wallpaper_cpp/src/physics/constants.h`: 모양과 깃허브 값 설정. 셰이더(`hole.hlsl`, `hole.frag`)에도 같은 이름으로 적힌 값은 같이 고친다 (같은지 CI가 `wallpaper_cpp/tests/shader_constants_test.cpp`로 확인한다). 화면 대비 크기(`kSizeRatio`)는 `wallpaper_cpp/src/main.cpp`, 초당 프레임은 `--fps`로 정한다
 
 | 이름 | 기본값 | 설명 |
 | --- | --- | --- |
@@ -427,7 +422,7 @@ systemctl --user daemon-reload && systemctl --user enable --now github-blackhole
 | `MIX_SHARPNESS` | 2.5 | 여러 언어 색 경계의 선명함. 작을수록 뿌옇게 섞인다 |
 | `COOL_TINT`, `COOL_MIX`, `COOL_DIM` | 붉은빛, 0.8, 0.5 | 다 식었을 때 섞는 색, 섞는 비율, 어두워지는 비율 |
 
-`triggers.py` 위쪽:
+깃허브 값 (같은 파일 아래쪽):
 
 | 이름 | 기본값 | 설명 |
 | --- | --- | --- |
@@ -441,7 +436,7 @@ systemctl --user daemon-reload && systemctl --user enable --now github-blackhole
 | `WATCH_POLL_S`, `WATCH_REPOS` (C++) | 60, 10 | 새 커밋·PR 머지·릴리스 확인 주기 (초), 지켜볼 최근 저장소 수. Windows 배경화면에만 있음 (`wallpaper_cpp/src/github/triggers.cpp`) |
 | `COOL_START_H`, `COOL_FULL_H` | 24, 168 | 식기 시작하는 시간, 다 식는 시간 (시간) |
 | `STREAK_FULL`, `MAX_SPIN` | 14, 1.6 | 가장 빨리 도는 연속 작업일, 그때의 속도 배율 |
-| `LANG_COLORS` | - | 언어별 색 |
+| 언어 색 표 | - | 언어별 색 (`wallpaper_cpp/src/scene/palette.cpp`) |
 
 ## 8. 성능
 
@@ -450,7 +445,7 @@ systemctl --user daemon-reload && systemctl --user enable --now github-blackhole
 - Windows 배경화면은 GPU(내장 GPU 우선)로 그린다. 1920×1080 모니터 2대에서 CPU는 한 코어의 약 2.5%, GPU 약 6%, 메모리 약 76MB를 쓴다. (예전 Python 판은 모니터 1대에 한 코어의 약 60%를 썼다. 자세한 측정은 [wallpaper_cpp/README.md](wallpaper_cpp/README.md))
 - 사건 효과는 CPU가 빛 점 목록만 만들고 GPU가 칠한다. 효과가 더하는 부하는 한 코어의 1% 미만이다.
 - 크기가 바뀔 때는 새 크기의 그림을 낮은 우선순위 스레드에서 구운 뒤 바꿔 끼운다.
-- **켜는 시간**: 빛 길 표·블랙홀 그림은 켤 때 한 번 구워서(864px 기준 약 0.5초) GPU로 올린다. 마지막으로 확인한 깃허브 값(언어·크기·스트릭 등)은 `%LOCALAPPDATA%\github_blackhole\state.json`에 저장해서, 켜자마자 그 크기·색·자전으로 시작한다. Python 기준판(`render.py`, 비교 검사·README 이미지용)은 계산 결과를 같은 폴더에 저장해 두고 다시 쓴다. 폴더를 지워도 괜찮다.
+- **켜는 시간**: 빛 길 표·블랙홀 그림은 켤 때 한 번 구워서(864px 기준 약 0.5초) GPU로 올린다. 마지막으로 확인한 깃허브 값(언어·크기·스트릭 등)은 `%LOCALAPPDATA%\github_blackhole\state.json`에 저장해서, 켜자마자 그 크기·색·자전으로 시작한다. 폴더를 지워도 괜찮다.
 
 ## 9. 한계
 

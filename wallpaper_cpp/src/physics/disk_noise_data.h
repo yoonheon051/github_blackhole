@@ -1,4 +1,4 @@
-// 자동 생성: wallpaper_cpp/tools/gen_disk_noise.py (render.py 원반 무늬 노이즈의 낮은 주파수 성분)
+// 고정 데이터: 원반 무늬 노이즈(흰 노이즈를 가우시안으로 거른 것)의 낮은 주파수 성분. 예전 Python 판 무늬와 같게 뽑아 둔 값
 // [시드 2][field 2][반지름 주파수 81][각도 주파수 41][실수·허수]
 #pragma once
 

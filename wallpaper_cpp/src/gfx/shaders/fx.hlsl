@@ -1,6 +1,6 @@
-// 깃허브 사건 효과의 빛 점 (effects.py _splat 을 GPU 로)
+// 깃허브 사건 효과의 빛 점
 // 점 하나 = 가우스 하나. 점마다 3σ 크기의 작은 사각형을 그리고 '더하기' 블렌딩으로 블랙홀 그림 위에 얹음.
-// 뷰포트는 블랙홀 정사각형 그대로라서 그림 밖으로 나간 빛은 저절로 잘림 (Python 도 그림 칸 안만 더함)
+// 뷰포트는 블랙홀 정사각형 그대로라서 그림 밖으로 나간 빛은 저절로 잘림
 #include "common.hlsli"
 
 struct Splat {
@@ -18,7 +18,7 @@ struct FxOut {
     float3 col : COLOR0;
 };
 
-static const float REACH = 3.0;   // 3σ 밖은 그리지 않음 (effects.py 도 3σ 칸 안만 계산)
+static const float REACH = 3.0;   // 3σ 밖은 그리지 않음
 
 FxOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID) {
     Splat s = gSplats[iid];

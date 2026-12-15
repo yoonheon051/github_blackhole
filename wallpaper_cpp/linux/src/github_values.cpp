@@ -107,63 +107,85 @@ std::optional<std::string> HttpGet(const std::string& url, std::string& err) {
     return body;
 }
 
+// ---- 깃허브 질의 (login 이 비면 gh 로그인한 본인 = viewer, 비공개 포함 / 있으면 그 사용자의 공개 정보) ----
+const json::Value* Collection(const std::optional<json::Value>& d, const std::string& login) {
+    return d ? Path(&*d, {"data", login.empty() ? "viewer" : "user", "contributionsCollection"}) : nullptr;
+}
+
+std::optional<json::Value> QueryCollection(const std::string& fields, const std::string& login, double from, double to) {
+    std::vector<std::string> args{"graphql", "-f", "query=" + ContributionsQuery(fields, !login.empty()),
+                                  "-f", "from=" + IsoUtc(from), "-f", "to=" + IsoUtc(to)};
+    if (!login.empty()) args.insert(args.end(), {"-f", "login=" + login});
+    return GhJson(args);
+}
+
+// 최근 CONTRIB_DAYS 일 contribution 수 (잔디와 같은 기준)
+std::optional<int> QueryContrib(const std::string& login, double now) {
+    const auto d = QueryCollection("contributionCalendar { totalContributions }", login, now - CONTRIB_DAYS * 86400.0, now);
+    const json::Value* c = Collection(d, login);
+    const json::Value* t = c ? Path(c, {"contributionCalendar", "totalContributions"}) : nullptr;
+    if (!t || t->type != json::Value::Type::Number) return std::nullopt;
+    return static_cast<int>(t->num);
+}
+
+// 최근 CONTRIB_DAYS 일 동안 한 contribution 의 저장소 주 언어별 비중. 언어를 알 수 있는 게 없으면 30일로 봄 (그래도 없으면 빈 값)
+std::optional<LangShares> QueryLangs(const std::string& login, double now) {
+    LangShares shares;
+    for (const int days : {CONTRIB_DAYS, LANG_FALLBACK_DAYS}) {
+        const auto d = QueryCollection(kContribLanguagesFields, login, now - days * 86400.0, now);
+        const json::Value* c = Collection(d, login);
+        if (!c || c->type != json::Value::Type::Object) return std::nullopt;
+        shares = PickShares(ContributionLanguageScores(*c));
+        if (!shares.empty()) break;
+    }
+    return shares;
+}
+
+// 최근 1년 날짜별 contribution (오래된 날부터)
+std::optional<std::vector<DayCount>> QueryCalendar(const std::string& login, double now) {
+    const auto d = QueryCollection("contributionCalendar { weeks { contributionDays { date contributionCount } } }",
+                                   login, now - 365 * 86400.0, now);
+    const json::Value* c = Collection(d, login);
+    const json::Value* weeks = c ? Path(c, {"contributionCalendar", "weeks"}) : nullptr;
+    if (!weeks || weeks->type != json::Value::Type::Array) return std::nullopt;
+    std::vector<DayCount> cal;
+    for (const auto& w : weeks->arr) {
+        const json::Value* days = w.Get("contributionDays");
+        if (!days || days->type != json::Value::Type::Array) continue;
+        for (const auto& dd : days->arr) {
+            if (const auto day = IsoToDay(dd.Str("date"))) cal.push_back({*day, static_cast<int>(dd.Num("contributionCount", 0))});
+        }
+    }
+    std::sort(cal.begin(), cal.end(), [](const DayCount& a, const DayCount& b) { return a.day < b.day; });
+    if (cal.empty()) return std::nullopt;
+    return cal;
+}
+
 Got FromGh(Values& v, const Overrides& fixed) {
     const double now = UnixNow();
     GithubState& s = v.state;
     Got got;
     if (!fixed.contrib) {
-        static const char* q =
-            "query($from: DateTime!, $to: DateTime!) { viewer { contributionsCollection(from: $from, to: $to) "
-            "{ contributionCalendar { totalContributions } } } }";
-        const auto d = GhJson({"graphql", "-f", std::string("query=") + q, "-f", "from=" + IsoUtc(now - CONTRIB_DAYS * 86400.0),
-                               "-f", "to=" + IsoUtc(now)});
-        const json::Value* t = d ? Path(&*d, {"data", "viewer", "contributionsCollection", "contributionCalendar",
-                                              "totalContributions"})
-                                 : nullptr;
-        if (t && t->type == json::Value::Type::Number) {
-            s.contrib = static_cast<int>(t->num);
+        if (const auto c = QueryContrib({}, now)) {
+            s.contrib = *c;
             got.contrib = true;
         } else {
             std::fprintf(stderr, "contribution 확인 실패\n");
         }
     }
     if (!fixed.lang) {
-        // 최근 7일 동안 내가 한 contribution 의 저장소 주 언어별 비중. 언어를 알 수 있는 게 없으면 30일로 봄
-        for (const int days : {CONTRIB_DAYS, LANG_FALLBACK_DAYS}) {
-            const auto d = GhJson({"graphql", "-f", std::string("query=") + kContribLanguagesQuery, "-f",
-                                   "from=" + IsoUtc(now - days * 86400.0), "-f", "to=" + IsoUtc(now)});
-            const json::Value* c = d ? Path(&*d, {"data", "viewer", "contributionsCollection"}) : nullptr;
-            if (!c || c->type != json::Value::Type::Object) {
-                std::fprintf(stderr, "언어 확인 실패\n");
-                break;
-            }
-            s.langs = PickShares(ContributionLanguageScores(*c));
-            got.langs = true;   // 받기는 했음 (비어 있으면 30일로 한 번 더)
-            if (!s.langs.empty()) break;
+        if (const auto l = QueryLangs({}, now)) {
+            s.langs = *l;
+            got.langs = true;
+        } else {
+            std::fprintf(stderr, "언어 확인 실패\n");
         }
     }
     if (!(fixed.streak && fixed.idleH && fixed.today)) {
-        static const char* q =
-            "query($from: DateTime!, $to: DateTime!) { viewer { contributionsCollection(from: $from, to: $to) "
-            "{ contributionCalendar { weeks { contributionDays { date contributionCount } } } } } }";
-        const auto d = GhJson({"graphql", "-f", std::string("query=") + q, "-f", "from=" + IsoUtc(now - 365 * 86400.0),
-                               "-f", "to=" + IsoUtc(now)});
-        const json::Value* weeks =
-            d ? Path(&*d, {"data", "viewer", "contributionsCollection", "contributionCalendar", "weeks"}) : nullptr;
-        if (weeks && weeks->type == json::Value::Type::Array) {
-            std::vector<DayCount> cal;
-            for (const auto& w : weeks->arr) {
-                const json::Value* days = w.Get("contributionDays");
-                if (!days || days->type != json::Value::Type::Array) continue;
-                for (const auto& dd : days->arr) {
-                    if (const auto day = IsoToDay(dd.Str("date"))) {
-                        cal.push_back({*day, static_cast<int>(dd.Num("contributionCount", 0))});
-                    }
-                }
-            }
+        if (const auto cal = QueryCalendar({}, now)) {
             const int td = LocalToday();
-            StreakAndIdle(cal, td, now, s.streak, s.idleH);
-            for (const auto& dc : cal) {
+            StreakAndIdle(*cal, td, now, s.streak, s.idleH);
+            for (const auto& dc : *cal) {
                 if (dc.day == td) s.today = dc.count;
             }
             got.calendar = true;
@@ -201,7 +223,7 @@ Got FromStatusJson(Values& v, std::string login) {
     }
     s.contrib = static_cast<int>(st->Num("contributions_7d", 0));
     s.streak = static_cast<int>(st->Num("streak", 0));
-    // 쉰 시간: Actions 가 잰 값 + 그 뒤로 지난 시간 (Python 판과 같음)
+    // 쉰 시간: Actions 가 잰 값 + 그 뒤로 지난 시간
     if (st->Get("idle_h")) {
         const auto upd = ParseIsoUtc(st->Str("updated_at"));
         s.idleH = static_cast<float>(st->Num("idle_h", 0) + (upd ? std::max(UnixNow() - *upd, 0.0) / 3600.0 : 0.0));
@@ -289,6 +311,42 @@ Values FetchValues(const std::string& login, const Overrides& fixed) {
     if (fixed.idleH) s.idleH = *fixed.idleH;
     if (fixed.today) s.today = *fixed.today;
     return v;
+}
+
+bool FetchProfileValues(const std::string& login, const ProfileFixed& fixed, ProfileValues& out, std::string& err) {
+    static const std::regex ok("^[A-Za-z0-9][A-Za-z0-9-]{0,38}$");
+    if (!login.empty() && !std::regex_match(login, ok)) {
+        err = "깃허브 아이디가 이상함: " + login;
+        return false;
+    }
+    const double now = UnixNow();
+    if (fixed.lang) {
+        out.langs = ParseLangs(*fixed.lang);
+    } else if (const auto l = QueryLangs(login, now)) {
+        out.langs = *l;
+    } else {
+        err = "언어 확인 실패";
+        return false;
+    }
+    if (fixed.contrib) {   // 직접 정한 값으로 미리 보기: 잔디는 조회하지 않음 (가짜 잔디)
+        out.contrib = *fixed.contrib;
+        return true;
+    }
+    const auto c = QueryContrib(login, now);
+    if (!c) {
+        err = "contribution 확인 실패";
+        return false;
+    }
+    out.contrib = *c;
+    const auto cal = QueryCalendar(login, now);
+    if (!cal) {
+        err = "잔디 확인 실패";
+        return false;
+    }
+    out.calendar = *cal;
+    // 오늘 = 잔디의 마지막 날 (깃허브가 정한 날짜. Actions 는 UTC)
+    StreakAndIdle(out.calendar, out.calendar.back().day, now, out.streak, out.idleH);
+    return true;
 }
 
 }  // namespace bh::lnx

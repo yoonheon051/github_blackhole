@@ -12,7 +12,7 @@
 namespace bh {
 namespace {
 
-// 깃허브(linguist) 언어 색 (triggers.py LANG_COLORS 와 같은 순서·값)
+// 깃허브(linguist) 언어 색
 struct LangColor {
     const char* name;
     const char* hex;

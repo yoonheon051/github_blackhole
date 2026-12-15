@@ -42,7 +42,7 @@ public:
     GlesRenderer& operator=(const GlesRenderer&) = delete;
     ~GlesRenderer() { Release(); }
 
-    // geometry: scene.scale·kerr 로 구운 것 (크기 = hole.size). blackBg: 배경 대신 검정 (Python 과 비교용)
+    // geometry: scene.scale·kerr 로 구운 것 (크기 = hole.size). blackBg: 배경 대신 검정 (블랙홀만 확인하는 스냅숏용)
     bool Init(int canvasW, int canvasH, const HoleLayout& hole, const SceneParams& scene,
               const phys::HoleGeometry& geometry, bool blackBg = false);
     // GL 자원을 모두 놓아줌 (컨텍스트가 아직 살아 있을 때). Init 을 다시 불러도 됨
@@ -50,7 +50,7 @@ public:
     bool ready() const { return holeProg_ != 0; }
     const std::string& error() const { return error_; }
 
-    // 지금 바인드된 프레임버퍼(그림판 크기)에 그림. tw: 원반이 돈 양 (render.py 의 t × SPIN_SPEED)
+    // 지금 바인드된 프레임버퍼(그림판 크기)에 그림. tw: 원반이 돈 양 (초 × SPIN_SPEED)
     void Draw(double tw);
     // 바인드된 프레임버퍼를 읽어서 위에서 아래 순서 BGRA 로 (D3D 판 스냅숏 BMP 와 같은 모양)
     std::vector<uint32_t> ReadPixelsBgra() const;
