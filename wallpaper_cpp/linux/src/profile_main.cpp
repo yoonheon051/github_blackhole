@@ -1,37 +1,39 @@
-// 깃허브 프로필 GIF 의 프레임을 GLES 로 그림 (tools/make_profile.py 가 불러 씀)
-//   blackhole_profile_frames --fetch-github <폴더> [--login 아이디] [--lang ...] [--contrib N]
-//       깃허브 값만 조회해서 <폴더>/status.json, <폴더>/lang.txt(--lang 모양, 비중은 유효 숫자 6자리),
-//       <폴더>/calendar.txt(아래 --calendar 모양)를 쓰고 끝냄.
-//       --login 이 없으면 gh 로그인한 본인(비공개 포함). 하나라도 실패하면 아무것도 쓰지 않고 1 로 끝남.
-//       --lang / --contrib 로 정한 값은 조회하지 않음 (--contrib 를 정하면 잔디도 조회하지 않아서 calendar.txt 가 없음)
-//   blackhole_profile_frames --out frames.rgb [--width 840] [--height 300] [--fps 12] [--seconds 5]
-//       [--lang Python:0.6,Kotlin:0.4] [--contrib 40] [--frames n]
-//       [--band [--band-height 84] [--calendar 파일 | --fake-calendar] [--streak N] [--idle H]]
-// --band: 은하수 띠(잔디 1년치)를 넣은 판. 결과 높이 = 세로 + 띠 높이 (아래로 더 잘라 옴).
-//   실제 은하수처럼 왼쪽 아래에서 오른쪽 위로 비스듬히 지나고, 배경 그림에 미리 더해 블랙홀 렌즈에 같이 휨
-//   (--flat-band: 예전처럼 아래에 얇은 띠로)
-//   --einstein: 띠가 블랙홀 바로 뒤를 지나게 옮기고, 렌즈를 블랙홀 정사각형만이 아니라 그림 전체에 입힘
-//     → 띠가 그림자 둘레에 감기는 아인슈타인 고리와 고리 안쪽의 뒤집힌 상이 생김 (관찰자 거리 = LENS_A)
-//   --calendar 파일: 첫 줄 시작 날짜(YYYY-MM-DD), 그다음 하루씩 contribution 수 (공백·줄바꿈으로 나눔)
+// 깃허브 프로필(README)용 움직이는 블랙홀 GIF·WebP 만들기 (Actions 의 profile.yml 이 6시간마다 돌림)
+//   blackhole_profile [--login 아이디] [--lang Python:3,Kotlin:1] [--contrib 40]
+//                     [--out dist/blackhole.gif] [--galaxy-out dist/blackhole_galaxy.gif]
+//                     [--width 840] [--height 300] [--fps 12] [--seconds 5] [--band-height 84] [--no-einstein] [--webp-scale 2]
+// - 깃허브 조회: --login 이 없으면 gh 로그인한 본인(비공개 포함), 있으면 그 사용자의 공개 정보.
+//   --lang / --contrib 로 정한 값은 조회하지 않음 (--contrib 를 정하면 잔디도 조회하지 않고 가짜 잔디로)
+// - 색: 최근 7일 동안 contribution 을 남긴 저장소들의 언어 비중, 크기: 최근 7일 contribution 수
+// - 강착원반이 도는 모습을 이음매 없이 반복: t 의 모습과 t + 한 바퀴 의 모습을 t/한 바퀴 비율로 섞음
+// - 같은 이름의 움직이는 WebP 도 저장 (blackhole.gif → blackhole.webp). GIF 는 256색이라 원반의 부드러운 빛이
+//   층져 보이는데, WebP 는 색 제한이 없어 매끈함. 기본으로 2배(1680×600)로 그려 WebP 는 그대로, GIF 는 반으로 줄임
+// - --galaxy-out: 은하수 띠(잔디 1년치)를 넣은 판도. 결과 높이 = 세로 + 띠 높이 (아래로 더 잘라 옴).
+//   실제 은하수처럼 왼쪽 아래에서 오른쪽 위로 비스듬히 지나고, 배경 그림에 미리 더해 블랙홀 렌즈에 같이 휨.
+//   기본(아인슈타인 고리): 띠가 블랙홀 바로 뒤를 지나고 렌즈를 그림 전체에 입힘
+//     → 띠가 그림자 둘레에 감기는 고리와 고리 안쪽의 뒤집힌 상이 생김 (관찰자 거리 = LENS_A)
+//   --no-einstein: 렌즈는 블랙홀 정사각형 안에만, 띠는 비켜 지나감
 //   스트릭 7일 이상이면 오늘 별 둘레를 위성이 돎 (한 바퀴 = 반복 길이라 이음매 없음)
-// 결과: 프레임 n 장(기본 round(fps × seconds), 최소 2. --frames 로 정할 수 있음)의 RGB 바이트를 위에서 아래 순서로 이어 붙인 파일.
+// - --out 과 같은 폴더에 현재 값(status.json)도 저장 (리눅스 배경화면이 gh 없을 때 output 브랜치에서 읽음)
+// - 조회·그리기·인코딩이 하나라도 실패하면 아무 파일도 쓰지 않고 1 로 끝남 (Actions 가 올리지 않아 지난 그림이 남음)
 // 그림 구성:
 //   - 블랙홀 = int(세로 × 1.9) 짝수 px (원반 선이 화면 양옆까지 뻗게), 크기 비율 = contribution 크기 × 0.72
 //   - 그림판 = max(가로, 블랙홀) × max(세로, 블랙홀) 에 가운데 두고 그린 뒤 가운데 가로 × 세로 를 자름
 //   - 자전·식음·사건 효과 없음, 배경 빛 = 팔레트 평균색
-//   - 이음매 없는 반복: t 의 모습과 t + 한 바퀴 의 모습을 t/한 바퀴 비율로 섞음
-// GPU 가 없는 Actions 에서도 Mesa llvmpipe 로 돎.
+// GPU 가 없는 Actions 에서도 Mesa llvmpipe 로 돎 (EGL_PLATFORM 이 없으면 surfaceless 로).
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
-#include <fstream>
-#include <memory>
-
+#include "anim_encode.h"
 #include "egl_offscreen.h"
 #include "github_values.h"
 #include "github/github_calc.h"
@@ -97,22 +99,7 @@ private:
     phys::SkyLens lens_;
     double cx_, cy_, pxPerB_;
 };
-}  // namespace
 
-namespace {
-
-// 은하수 띠 달력 파일 읽기 (첫 줄 날짜, 그다음 수). 실패하면 false
-bool ReadCalendar(const std::string& path, GithubState& s) {
-    std::ifstream in(path);
-    std::string date;
-    if (!(in >> date)) return false;
-    const auto start = IsoToDay(date);
-    if (!start) return false;
-    s.calendarStart = *start;
-    s.calendar.clear();
-    for (int c; in >> c && s.calendar.size() < 400;) s.calendar.push_back(std::max(c, 0));
-    return !s.calendar.empty();
-}
 
 // 빛 점 하나를 RGB 프레임에 더함 (px 단위)
 void AddSplat(std::vector<float>& acc, int w, int h, float x, float y, float sigma, float amp, const float* c) {
@@ -138,154 +125,59 @@ std::string Num(double v, int digits) {
     return buf;
 }
 
-// --fetch-github: 깃허브 값 → dir/status.json (output 브랜치에 같이 올라감. 리눅스 배경화면이 gh 없을 때 읽음),
-//                 dir/calendar.txt (은하수 띠 판 --calendar 용)
-int FetchGithub(const std::string& dir, const std::string& login, const std::string& lang, bool hasLang, int contrib,
-                bool hasContrib) {
-    lnx::ProfileFixed fixed;
-    if (hasLang) fixed.lang = lang;
-    if (hasContrib) fixed.contrib = contrib;
-    lnx::ProfileValues v;
-    std::string err;
-    if (!lnx::FetchProfileValues(login, fixed, v, err)) {
-        std::fprintf(stderr, "깃허브 확인 실패, 아무것도 만들지 않음: %s\n", err.c_str());
-        return 1;
-    }
-    const float scale = ContribToScale(v.contrib);
+// 깃허브 값 → status.json 내용 (output 브랜치에 같이 올라감)
+//   streak·idle_h·today 는 잔디에서 (--contrib 로 정하면 빠짐. 읽는 쪽은 없는 값을 기본값으로 씀)
+std::string StatusJson(const lnx::ProfileValues& v) {
     std::string js = "{\"languages\": {";
     for (size_t i = 0; i < v.langs.size(); ++i) {
         js += (i ? ", " : "") + JsonQuote(v.langs[i].first) + ": " + Num(v.langs[i].second, 3);
     }
     js += "}, \"languages_text\": " + JsonQuote(v.langs.empty() ? "" : DescribeLangs(v.langs)) +
-          ", \"contributions_7d\": " + std::to_string(v.contrib) + ", \"scale\": " + Num(scale, 3) +
+          ", \"contributions_7d\": " + std::to_string(v.contrib) + ", \"scale\": " + Num(ContribToScale(v.contrib), 3) +
           ", \"updated_at\": " + JsonQuote(IsoUtc(UnixNow()));
     if (!v.calendar.empty()) {
         js += ", \"streak\": " + std::to_string(v.streak) + ", \"idle_h\": " + Num(v.idleH, 2) +
               ", \"today\": " + std::to_string(v.calendar.back().count) +
               ", \"date\": " + JsonQuote(DayToIso(v.calendar.back().day));
     }
-    js += "}";
-    std::string langText;   // 그리기용 (유효 숫자 6자리. status.json 은 소수 셋째 자리까지라 색이 아주 조금 달라짐)
-    for (const auto& [name, w] : v.langs) {
-        char buf[64];
-        std::snprintf(buf, sizeof(buf), ":%.6g", static_cast<double>(w));
-        langText += (langText.empty() ? "" : ",") + name + buf;
-    }
-    std::string cal;
-    if (!v.calendar.empty()) {   // 하루도 빠짐없이 이어진다고 보고 씀 (깃허브 잔디는 빈 날도 0 으로 줌)
-        cal = DayToIso(v.calendar.front().day) + "\n";
-        int day = v.calendar.front().day;
-        for (const auto& dc : v.calendar) {
-            for (; day < dc.day; ++day) cal += "0 ";
-            cal += std::to_string(dc.count) + " ";
-            day = dc.day + 1;
-        }
-        cal.back() = '\n';
-    }
-    // 다 만든 뒤에 씀
-    {
-        std::ofstream f(dir + "/status.json", std::ios::binary | std::ios::trunc);
-        if (!(f << js << "\n")) {
-            std::fprintf(stderr, "쓰지 못함: %s/status.json\n", dir.c_str());
-            return 1;
-        }
-    }
-    {
-        std::ofstream f(dir + "/lang.txt", std::ios::binary | std::ios::trunc);
-        if (!(f << langText << "\n")) {
-            std::fprintf(stderr, "쓰지 못함: %s/lang.txt\n", dir.c_str());
-            return 1;
-        }
-    }
-    if (!cal.empty()) {
-        std::ofstream f(dir + "/calendar.txt", std::ios::binary | std::ios::trunc);
-        if (!(f << cal)) {
-            std::fprintf(stderr, "쓰지 못함: %s/calendar.txt\n", dir.c_str());
-            return 1;
-        }
-    }
-    std::printf("언어: %s  최근 %d일 contribution: %d  크기: %.2f", DescribeLangs(v.langs).c_str(), phys::CONTRIB_DAYS,
-                v.contrib, scale);
-    if (!v.calendar.empty()) std::printf("  스트릭: %d일  쉰 시간: %.1fh", v.streak, v.idleH);
-    std::printf("\n");
-    return 0;
+    return js + "}\n";
 }
 
-}  // namespace
+// 언어 비중 → --lang 모양 글 (유효 숫자 6자리)
+std::string LangText(const LangShares& langs) {
+    std::string s;
+    for (const auto& [name, w] : langs) {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), ":%.6g", static_cast<double>(w));
+        s += (s.empty() ? "" : ",") + name + buf;
+    }
+    return s;
+}
 
-int main(int argc, char** argv) {
-    std::string out, lang, calendarPath, fetchDir, login;
-    bool hasLang = false, hasContrib = false;
-    int W = 840, H = 300, fps = 12, contrib = 0, frames = 0, bandH = 84, streak = 0;
-    double seconds = 5.0, idle = 0;
-    bool band = false, fakeCalendar = false, flatBand = false, einstein = false;
-    for (int i = 1; i < argc; ++i) {
-        const std::string a = argv[i];
-        auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
-        if (a == "--out") out = next();
-        else if (a == "--width") W = std::atoi(next().c_str());
-        else if (a == "--height") H = std::atoi(next().c_str());
-        else if (a == "--fps") fps = std::atoi(next().c_str());
-        else if (a == "--seconds") seconds = std::atof(next().c_str());
-        else if (a == "--lang") lang = next(), hasLang = true;
-        else if (a == "--contrib") contrib = std::atoi(next().c_str()), hasContrib = true;
-        else if (a == "--fetch-github") fetchDir = next();
-        else if (a == "--login") login = next();
-        else if (a == "--frames") frames = std::atoi(next().c_str());
-        else if (a == "--band") band = true;
-        else if (a == "--band-height") bandH = std::atoi(next().c_str());
-        else if (a == "--flat-band") flatBand = true;
-        else if (a == "--einstein") einstein = true;
-        else if (a == "--calendar") calendarPath = next();
-        else if (a == "--fake-calendar") fakeCalendar = true;
-        else if (a == "--streak") streak = std::atoi(next().c_str());
-        else if (a == "--idle") idle = std::atof(next().c_str());
-        else {
-            std::fprintf(stderr, "모르는 옵션: %s\n", a.c_str());
-            return 2;
-        }
-    }
-    if (!fetchDir.empty()) return FetchGithub(fetchDir, login, lang, hasLang, contrib, hasContrib);
-    if (out.empty() || W < 16 || H < 16 || W > 8192 || H > 8192 || fps < 1 || fps > 60 ||
-        !std::isfinite(seconds) || seconds <= 0 || seconds > 60 || frames < 0 || frames > 3600 ||
-        (band && (bandH < 16 || bandH > 1024)) || !std::isfinite(idle)) {
-        std::fprintf(stderr, "--out <파일> 이 필요하고, 크기·fps·seconds 가 맞는 범위여야 함\n");
-        return 2;
-    }
+// 한 판 그리기 설정
+struct Variant {
+    int W = 840, H = 300, fps = 12, n = 60;
+    double seconds = 5;
+    std::string lang;
+    int contrib = 0;
+    bool band = false, einstein = true;
+    int bandH = 84;
+    GithubState gs;   // band: 잔디·스트릭·쉰 시간
+};
 
-    // 은하수 띠: 블랙홀 그림 아래로 띠 높이만큼 더 잘라 오고(우주 배경이 이어짐), 거기에 띠를 더함
-    GithubState gs;
-    if (band) {
-        if (!calendarPath.empty() && !ReadCalendar(calendarPath, gs)) {
-            std::fprintf(stderr, "달력 파일을 읽지 못함: %s\n", calendarPath.c_str());
-            return 1;
-        }
-        if (gs.calendar.empty()) {
-            if (!fakeCalendar) {
-                std::fprintf(stderr, "--band 에는 --calendar 나 --fake-calendar 가 필요함\n");
-                return 2;
-            }
-            const int td = LocalToday(), start = td - ((td + 4) % 7) - 52 * 7;
-            gs.calendarStart = start;
-            gs.calendar = DemoCalendar(td - start + 1, 7);
-        }
-        gs.streak = std::max(streak, 0);
-        gs.idleH = static_cast<float>(std::max(idle, 0.0));
-        gs.langs = ParseLangs(lang);
-    }
-    einstein = einstein && band && !flatBand;   // 비스듬한 띠 판에서만
+// GLES 로 프레임 n 장을 그림 (RGB, 결과 높이 = 세로 (+ 띠 높이))
+bool RenderFrames(const Variant& vr, RgbFrames& out, std::string& err) {
+    const int W = vr.W, H = vr.H, bandH = vr.bandH;
+    const bool band = vr.band, einstein = vr.band && vr.einstein;
+    const double seconds = vr.seconds;
     const int outH = band ? H + bandH : H;
     const int size = static_cast<int>(H * 1.9) / 2 * 2;
     const int cw = std::max(W, size), ch = std::max({H, size, band ? H + 2 * bandH : 0});
-    const float scale = ContribToScale(contrib) * 0.72f;
-    const Palette palette = MakePalette(ParseLangs(lang));
+    const float scale = ContribToScale(vr.contrib) * 0.72f;
+    const Palette palette = MakePalette(ParseLangs(vr.lang));
 
-    EglOffscreen egl;
-    std::string err;
-    if (!egl.Init(cw, ch, err)) {
-        std::fprintf(stderr, "%s\n", err.c_str());
-        return 1;
-    }
+    EglOffscreen egl;   // 판마다 그림판 크기가 달라서 따로
+    if (!egl.Init(cw, ch, err)) return false;
     const auto t0 = std::chrono::steady_clock::now();
     phys::HoleGeometry g = phys::BakeGeometry(size, scale, 0.0f);
     if (einstein) {   // 렌즈는 배경 그림에 미리 입히므로 블랙홀 정사각형은 그대로 비춤
@@ -297,8 +189,8 @@ int main(int argc, char** argv) {
     }
     GlesRenderer r;
     if (!r.Init(cw, ch, {cw / 2, ch / 2, size}, {palette, 1.0f, scale, 0.0f}, g)) {
-        std::fprintf(stderr, "렌더러: %s\n", r.error().c_str());
-        return 1;
+        err = "렌더러: " + r.error();
+        return false;
     }
     r.SetTint(PaletteAverage(palette));
     const int ox = (cw - W) / 2, oy = (ch - H) / 2;   // 블랙홀은 위쪽 세로 H 의 가운데 그대로
@@ -308,13 +200,14 @@ int main(int argc, char** argv) {
     std::unique_ptr<SkyLens> lens;
     if (einstein) lens = std::make_unique<SkyLens>(hx, hy, hc * scale * (phys::HORIZON / phys::B_CRIT));
     BandLayout diag{};   // 비스듬한 띠 (결과 그림 좌표)
-    if (band && !flatBand) {
+    BandLook look;
+    if (band) {
+        look = MakeBandLook(vr.gs, true);
         // 그림이 낮고 넓어서 배경화면(모니터 높이 22%)보다 두껍게: 결과 높이의 약 31%
         diag = MakeBandLayout(0, W, static_cast<int>(outH * 1.4f), outH, true);
         if (einstein) BandThrough(diag, W / 2.0f, H / 2.0f);   // 띠 가운데 줄이 블랙홀 중심을 지나게
         std::vector<uint32_t> local(static_cast<size_t>(diag.w) * diag.h);
-        BandLook ml = MakeBandLook(gs, true);
-        PaintBand(ml, diag.w, diag.h, local.data(), static_cast<size_t>(diag.w));
+        PaintBand(look, diag.w, diag.h, local.data(), static_cast<size_t>(diag.w));
         BandLayout onCanvas = diag;
         onCanvas.x += ox;
         onCanvas.y += oy;
@@ -330,57 +223,39 @@ int main(int argc, char** argv) {
                 sky[i] = v;
             }
             if (!r.SetBackground(lens->Apply(sky, cw, ch))) {
-                std::fprintf(stderr, "렌즈 입힌 배경을 올리지 못함\n");
-                return 1;
+                err = "렌즈 입힌 배경을 올리지 못함";
+                return false;
             }
         } else if (!r.AddToBackground(add)) {
-            std::fprintf(stderr, "은하수 띠를 배경에 더하지 못함\n");
-            return 1;
+            err = "은하수 띠를 배경에 더하지 못함";
+            return false;
         }
     }
 
-    FILE* f = std::fopen(out.c_str(), "wb");
-    if (!f) {
-        std::fprintf(stderr, "열 수 없음: %s\n", out.c_str());
-        return 1;
-    }
-    const int n = frames > 0 ? frames : std::max(2, static_cast<int>(std::lround(fps * seconds)));
-    std::vector<unsigned char> rgb(static_cast<size_t>(W) * outH * 3);
-    std::vector<uint32_t> bandPx;   // 멈춰 있는 띠 (BGRA, 더할 빛)
+    // 멈춰 있는 띠는 배경에 이미 있음. 위성만 프레임마다 더함
     BandEffects bandFx;
-    BandLook look;
     float todayX = 0, todayY = 0;
     std::vector<FxSplat> splats;
     std::vector<float> acc;
-    if (band && !flatBand) {   // 멈춰 있는 띠는 배경에 이미 있음. 위성만 프레임마다 더함
-        look = MakeBandLook(gs, true);
+    if (band) {
         float aspect = 1;
         BandFxFrame(diag, look, aspect, todayX, todayY);
-        bandFx.SetSatellite(gs.streak >= 7);
+        bandFx.SetSatellite(vr.gs.streak >= 7);
         bandFx.SetSatellitePeriod(seconds);
         acc.resize(static_cast<size_t>(W) * outH * 3);
-    } else if (band) {
-        look = MakeBandLook(gs);
-        bandPx.resize(static_cast<size_t>(W) * bandH);
-        PaintBand(look, W, bandH, bandPx.data(), static_cast<size_t>(W));
-        float u = 1, v = 0.5f;
-        BandTodayPos(look, u, v);
-        todayX = u * W / bandH;
-        todayY = v;
-        bandFx.SetSatellite(gs.streak >= 7);
-        bandFx.SetSatellitePeriod(seconds);
-        acc.resize(static_cast<size_t>(W) * bandH * 3);
     }
-    bool ok = true;
-    for (int i = 0; i < n && ok; ++i) {
+    out.w = W;
+    out.h = outH;
+    out.frames.clear();
+    const int n = vr.n;
+    for (int i = 0; i < n; ++i) {
         const double t = static_cast<double>(i) / n * seconds;
         r.Draw((t + seconds) * phys::SPIN_SPEED);
         const std::vector<uint32_t> a = r.ReadPixelsBgra();
         r.Draw(t * phys::SPIN_SPEED);
         const std::vector<uint32_t> b = r.ReadPixelsBgra();
         const double k = t / seconds;   // (1 - k) × 한 바퀴 뒤 + k × 지금
-        unsigned char* p = rgb.data();
-        if (band && !flatBand) {   // 위성: 띠 자기 좌표 → 결과 그림 좌표
+        if (band) {   // 위성: 띠 자기 좌표 → 결과 그림 좌표
             std::fill(acc.begin(), acc.end(), 0.0f);
             const float unit = static_cast<float>(diag.FxUnit()), c = std::cos(diag.angle), sn = std::sin(diag.angle);
             bandFx.Build(t, static_cast<float>(diag.w) / unit, todayX, todayY, palette, splats);
@@ -396,45 +271,169 @@ int main(int argc, char** argv) {
                 AddSplat(acc, W, outH, static_cast<float>(px), static_cast<float>(py), std::max(s.sigma * unit, 0.5f),
                          s.amp, col);
             }
-        } else if (band) {   // 띠 = 멈춰 있는 그림 + 위성 (블랙홀처럼 섞지 않아도 한 바퀴 = 반복 길이라 이어짐)
-            for (size_t j = 0; j < bandPx.size(); ++j) {
-                const uint32_t v = bandPx[j];
-                acc[j * 3 + 0] = ((v >> 16) & 255) / 255.0f;
-                acc[j * 3 + 1] = ((v >> 8) & 255) / 255.0f;
-                acc[j * 3 + 2] = (v & 255) / 255.0f;
-            }
-            bandFx.Build(t, static_cast<float>(W) / bandH, todayX, todayY, palette, splats);
-            for (const FxSplat& s : splats) {
-                const float c[3] = {s.r, s.g, s.b};
-                AddSplat(acc, W, bandH, s.x * bandH, s.y * bandH, std::max(s.sigma * bandH, 0.5f), s.amp, c);
-            }
         }
+        std::vector<uint8_t> rgb(static_cast<size_t>(W) * outH * 3);
+        uint8_t* p = rgb.data();
         for (int y = 0; y < outH; ++y) {
             const size_t row = static_cast<size_t>(y + oy) * cw + ox;
             for (int x = 0; x < W; ++x) {
                 const uint32_t pa = a[row + x], pb = b[row + x];
-                const float* add = !band ? nullptr
-                                   : !flatBand ? &acc[(static_cast<size_t>(y) * W + x) * 3]
-                                   : y >= H    ? &acc[(static_cast<size_t>(y - H) * W + x) * 3]
-                                               : nullptr;
+                const float* add = band ? &acc[(static_cast<size_t>(y) * W + x) * 3] : nullptr;
                 int ci = 0;
                 for (int sh : {16, 8, 0}) {   // BGRA → R, G, B
                     double v = (1 - k) * ((pa >> sh) & 255) + k * ((pb >> sh) & 255);
                     if (add) v += add[ci] * 255.0;
                     ++ci;
-                    *p++ = static_cast<unsigned char>(std::lround(std::min(v, 255.0)));
+                    *p++ = static_cast<uint8_t>(std::lround(std::min(v, 255.0)));
                 }
             }
         }
-        ok = std::fwrite(rgb.data(), 1, rgb.size(), f) == rgb.size();
+        out.frames.push_back(std::move(rgb));
     }
-    ok = (std::fclose(f) == 0) && ok;
-    if (!ok || glGetError() != GL_NO_ERROR) {
-        std::fprintf(stderr, "프레임 쓰기 실패: %s\n", out.c_str());
-        return 1;
+    if (glGetError() != GL_NO_ERROR) {
+        err = "GLES 오류";
+        return false;
     }
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     std::printf("프레임 %d 장 (%dx%d, 블랙홀 %dpx%s, %s, %.0fms)\n", n, W, outH, size,
                 band ? (", 은하수 띠 " + std::to_string(look.calendar.size()) + "일").c_str() : "", egl.Renderer().c_str(), ms);
-    return 0;
+    return true;
+}
+
+// 쓸 파일 하나 (다 만든 뒤에 한꺼번에 씀)
+struct OutFile {
+    std::string path;
+    std::vector<uint8_t> bytes;
+    std::string note;
+};
+
+// 프레임 → GIF (1/ss 로 줄여서) + 같은 이름의 WebP (그대로)
+bool Encode(const RgbFrames& big, const std::string& gifPath, int fps, int ss, std::vector<OutFile>& files,
+            std::string& err) {
+    const RgbFrames small = Downscale(big, ss);
+    const size_t n = big.frames.size();
+    files.push_back({gifPath, EncodeGif(small, fps), std::to_string(n) + " 프레임"});
+    OutFile wp{std::filesystem::path(gifPath).replace_extension(".webp").string(), {},
+               std::to_string(n) + " 프레임, " + std::to_string(big.w) + "x" + std::to_string(big.h)};
+    if (!EncodeWebp(big, fps, wp.bytes, err)) return false;
+    files.push_back(std::move(wp));
+    return true;
+}
+
+bool WriteAll(const std::vector<OutFile>& files) {
+    for (const OutFile& f : files) {
+        std::error_code ec;
+        const auto dir = std::filesystem::absolute(f.path).parent_path();
+        std::filesystem::create_directories(dir, ec);
+        std::ofstream o(f.path, std::ios::binary | std::ios::trunc);
+        if (!o.write(reinterpret_cast<const char*>(f.bytes.data()), static_cast<std::streamsize>(f.bytes.size())) ||
+            !(o.flush())) {
+            std::fprintf(stderr, "쓰지 못함: %s\n", f.path.c_str());
+            return false;
+        }
+        if (!f.note.empty()) std::printf("저장: %s (%.2f MB, %s)\n", f.path.c_str(), f.bytes.size() / 1e6, f.note.c_str());
+    }
+    return true;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    std::string out = "dist/blackhole.gif", galaxyOut, login;
+    std::optional<std::string> lang;
+    std::optional<int> contrib;
+    int W = 840, H = 300, fps = 12, bandH = 84, ss = 2;
+    double seconds = 5.0;
+    bool einstein = true;
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
+        if (a == "--out") out = next();
+        else if (a == "--galaxy-out") galaxyOut = next();
+        else if (a == "--login") login = next();
+        else if (a == "--lang") lang = next();
+        else if (a == "--contrib") contrib = std::atoi(next().c_str());
+        else if (a == "--width") W = std::atoi(next().c_str());
+        else if (a == "--height") H = std::atoi(next().c_str());
+        else if (a == "--fps") fps = std::atoi(next().c_str());
+        else if (a == "--seconds") seconds = std::atof(next().c_str());
+        else if (a == "--band-height") bandH = std::atoi(next().c_str());
+        else if (a == "--einstein") einstein = true;
+        else if (a == "--no-einstein") einstein = false;
+        else if (a == "--webp-scale") ss = std::atoi(next().c_str());
+        else {
+            std::fprintf(stderr, "모르는 옵션: %s\n", a.c_str());
+            return 2;
+        }
+    }
+    if (out.empty() || W < 16 || H < 16 || W > 4096 || H > 4096 || fps < 1 || fps > 60 || !std::isfinite(seconds) ||
+        seconds <= 0 || seconds > 60 || bandH < 8 || bandH > 512 || (ss != 1 && ss != 2)) {
+        std::fprintf(stderr, "크기·fps·seconds·--webp-scale(1 또는 2) 가 맞는 범위여야 함\n");
+        return 2;
+    }
+    setenv("EGL_PLATFORM", "surfaceless", 0);   // 화면 없는 곳(Actions)에서도 Mesa 로 돌게
+
+    // 1) 깃허브 조회 (그리기 전에 전부)
+    lnx::ProfileFixed fixed;
+    fixed.lang = lang;
+    fixed.contrib = contrib;
+    lnx::ProfileValues v;
+    std::string err;
+    if (!lnx::FetchProfileValues(login, fixed, v, err)) {
+        std::fprintf(stderr, "깃허브 확인 실패, 아무것도 만들지 않음: %s\n", err.c_str());
+        return 1;
+    }
+    std::printf("언어: %s  최근 %d일 contribution: %d  크기: %.2f", DescribeLangs(v.langs).c_str(), phys::CONTRIB_DAYS,
+                v.contrib, ContribToScale(v.contrib));
+    if (!v.calendar.empty()) std::printf("  스트릭: %d일  쉰 시간: %.1fh", v.streak, v.idleH);
+    std::printf("\n");
+
+    // 2) 두 판을 모두 그리고 인코딩한 뒤에 저장 (하나라도 실패하면 아무 파일도 쓰지 않음)
+    Variant vr;
+    vr.W = W * ss;
+    vr.H = H * ss;
+    vr.fps = fps;
+    vr.seconds = seconds;
+    vr.n = std::max(2, static_cast<int>(std::lround(fps * seconds)));
+    vr.lang = lang ? *lang : LangText(v.langs);
+    vr.contrib = v.contrib;
+    std::vector<OutFile> files;
+    {
+        RgbFrames frames;
+        if (!RenderFrames(vr, frames, err) || !Encode(frames, out, fps, ss, files, err)) {
+            std::fprintf(stderr, "%s\n", err.c_str());
+            return 1;
+        }
+    }
+    if (!galaxyOut.empty()) {
+        vr.band = true;
+        vr.bandH = bandH * ss;
+        vr.einstein = einstein;
+        GithubState& gs = vr.gs;
+        if (!v.calendar.empty()) {   // 빈 날은 0 으로 (깃허브 잔디는 빈 날도 0 으로 줌)
+            gs.calendarStart = v.calendar.front().day;
+            for (const auto& dc : v.calendar) {
+                while (gs.calendarStart + static_cast<int>(gs.calendar.size()) < dc.day) gs.calendar.push_back(0);
+                gs.calendar.push_back(std::max(dc.count, 0));
+            }
+            if (gs.calendar.size() > 400) gs.calendar.resize(400);
+        } else {   // --contrib 로 정함: 가짜 잔디 1년치 (일요일부터)
+            const int td = LocalToday(), start = td - ((td + 4) % 7) - 52 * 7;
+            gs.calendarStart = start;
+            gs.calendar = DemoCalendar(td - start + 1, 7);
+        }
+        gs.streak = std::max(v.streak, 0);
+        gs.idleH = std::max(v.idleH, 0.0f);
+        gs.langs = ParseLangs(vr.lang);
+        RgbFrames frames;
+        if (!RenderFrames(vr, frames, err) || !Encode(frames, galaxyOut, fps, ss, files, err)) {
+            std::fprintf(stderr, "%s\n", err.c_str());
+            return 1;
+        }
+    }
+    files.push_back({(std::filesystem::absolute(out).parent_path() / "status.json").string(),
+                     {}, ""});
+    const std::string js = StatusJson(v);
+    files.back().bytes.assign(js.begin(), js.end());
+    return WriteAll(files) ? 0 : 1;
 }

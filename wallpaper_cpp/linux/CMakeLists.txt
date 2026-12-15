@@ -1,12 +1,12 @@
 # 블랙홀 - 리눅스용 C++ (OpenGL ES 3 / EGL)
 #   blackhole_linux         : GNOME 배경화면 (정지 그림 / Hanabi 영상)
 #   blackhole_gles_snapshot : GLES 렌더러 확인용 스냅숏 (CI 에서 셰이더가 도는지 확인)
-#   blackhole_profile_frames : 깃허브 프로필 이미지 (깃허브 조회 + 프레임, tools/make_profile.py 가 씀)
+#   blackhole_profile       : 깃허브 프로필 GIF·WebP (깃허브 조회 + 그리기 + 인코딩, Actions 의 profile.yml)
 #   bh_quality_test, bh_shader_constants_test : 시험 (.github/workflows/ci.yml)
-# 그리기는 src/gles 의 GLES 렌더러·셰이더 (프로필 GIF 프레임도 같은 것)
+# 그리기는 src/gles 의 GLES 렌더러·셰이더 (프로필 이미지도 같은 것)
 #
 #   sudo apt install cmake g++ libegl-dev libgles-dev libegl-mesa0 libcurl4-openssl-dev zlib1g-dev
-#   (영상: gstreamer1.0-tools gstreamer1.0-plugins-good)
+#   (프로필 이미지: libwebp-dev, 영상: gstreamer1.0-tools gstreamer1.0-plugins-good)
 #   cmake -S wallpaper_cpp/linux -B build_linux -DCMAKE_BUILD_TYPE=Release && cmake --build build_linux -j
 cmake_minimum_required(VERSION 3.21)
 project(blackhole_linux LANGUAGES CXX)
@@ -26,6 +26,7 @@ pkg_check_modules(GLES REQUIRED IMPORTED_TARGET glesv2)
 find_package(Threads REQUIRED)
 find_package(CURL REQUIRED)
 find_package(ZLIB REQUIRED)
+pkg_check_modules(WEBP IMPORTED_TARGET libwebp libwebpmux)   # 프로필 이미지만 씀 (없으면 그것만 빼고 빌드)
 
 # Windows 판과 같이 쓰는 코드 (플랫폼과 무관) + GLES 렌더러
 add_library(bh_core STATIC
@@ -57,16 +58,6 @@ add_executable(blackhole_gles_snapshot
 target_link_libraries(blackhole_gles_snapshot PRIVATE bh_core PkgConfig::EGL ZLIB::ZLIB)
 target_compile_options(blackhole_gles_snapshot PRIVATE -Wall -Wextra)
 
-# 깃허브 프로필 GIF: 깃허브 조회(--fetch-github)와 프레임 그리기 (tools/make_profile.py 가 불러 씀)
-add_executable(blackhole_profile_frames
-    src/profile_main.cpp
-    src/github_values.cpp
-    src/gnome.cpp
-    src/egl_offscreen.cpp
-)
-target_link_libraries(blackhole_profile_frames PRIVATE bh_core PkgConfig::EGL CURL::libcurl)
-target_compile_options(blackhole_profile_frames PRIVATE -Wall -Wextra)
-
 add_executable(blackhole_linux
     src/linux_main.cpp
     src/github_values.cpp
@@ -79,7 +70,22 @@ target_compile_options(blackhole_linux PRIVATE -Wall -Wextra)
 # gh 도 --login 도 없을 때 git remote 에서 저장소 주인을 찾으려고
 get_filename_component(BH_REPO_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../.. ABSOLUTE)
 target_compile_definitions(blackhole_linux PRIVATE BH_REPO_DIR="${BH_REPO_DIR}")
-target_compile_definitions(blackhole_profile_frames PRIVATE BH_REPO_DIR="${BH_REPO_DIR}")
+
+# 깃허브 프로필 GIF·WebP: 깃허브 조회, 그리기, 인코딩 (.github/workflows/profile.yml)
+if(WEBP_FOUND)
+    add_executable(blackhole_profile
+        src/profile_main.cpp
+        src/anim_encode.cpp
+        src/github_values.cpp
+        src/gnome.cpp
+        src/egl_offscreen.cpp
+    )
+    target_link_libraries(blackhole_profile PRIVATE bh_core PkgConfig::EGL CURL::libcurl PkgConfig::WEBP)
+    target_compile_options(blackhole_profile PRIVATE -Wall -Wextra)
+    target_compile_definitions(blackhole_profile PRIVATE BH_REPO_DIR="${BH_REPO_DIR}")
+else()
+    message(STATUS "libwebp 가 없어서 blackhole_profile(프로필 이미지)은 빼고 빌드 (sudo apt install libwebp-dev)")
+endif()
 
 # 시험 (CI 에서 씀): constants.h 와 두 셰이더(HLSL·GLSL)에 적힌 같은 이름의 값이 같은지
 add_executable(bh_shader_constants_test ../tests/shader_constants_test.cpp)

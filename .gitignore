@@ -1,10 +1,5 @@
-__pycache__/
-*.pyc
 dist/
 # C++ 배경화면 빌드 결과
 wallpaper_cpp/build/
 build_linux/
 wallpaper_cpp/bin/
-# Python 판 도구용 numpy 설치 위치, 실행 상태 기록
-_lib/
-status.txt

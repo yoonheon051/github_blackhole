@@ -98,7 +98,7 @@ public:
         return r_.ReadPixelsBgra();
     }
     // 이음매 없는 반복: 지금 모습과 한 바퀴 전 모습을 섞어서 마지막 프레임이 첫 프레임으로 이어지게
-    // (tools/make_profile.py 와 같은 방법)
+    // (프로필 이미지 blackhole_profile 과 같은 방법)
     void LoopFrame(double t, double T, std::vector<uint32_t>& out) {
         const std::vector<uint32_t> a = Frame(t + T), b = Frame(t);
         const int k = static_cast<int>(std::lround(t / T * 256));

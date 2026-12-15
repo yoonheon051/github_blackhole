@@ -1,3 +1,0 @@
-# tools/make_profile.py(프로필 GIF·WebP 묶기)가 쓰는 패키지. Actions(profile.yml·ci.yml)도 이것으로 설치
-numpy>=1.26,<3
-pillow>=10.1,<14

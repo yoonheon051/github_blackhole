@@ -26,12 +26,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq cmake ninja-build g++ libegl-dev libgles-dev libegl-mesa0 \
-            libcurl4-openssl-dev zlib1g-dev gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -r requirements.txt
+            libcurl4-openssl-dev zlib1g-dev libwebp-dev webp gstreamer1.0-tools gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good
 
       - name: 빌드 (경고가 있으면 실패)
         run: |
@@ -41,15 +37,15 @@ jobs:
       - name: 셰이더 설정값이 constants.h 와 같은지
         run: build_linux/bh_shader_constants_test
 
-      # 프로필 이미지용 깃허브 조회 (실제 GraphQL. 저장소 주인의 공개 정보, 기본 토큰)
-      - name: 깃허브 조회 (blackhole_profile_frames --fetch-github)
+      # 프로필 이미지 (실제 GraphQL 조회. 저장소 주인의 공개 정보, 기본 토큰. 짧게 그림)
+      - name: 프로필 이미지 (깃허브 조회)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p fetch
-          build_linux/blackhole_profile_frames --fetch-github fetch --login "${{ github.repository_owner }}"
+          build_linux/blackhole_profile --login "${{ github.repository_owner }}" --fps 2 --seconds 1 \
+            --out fetch/blackhole.gif --galaxy-out fetch/blackhole_galaxy.gif
           cat fetch/status.json
-          test -s fetch/calendar.txt && test -s fetch/lang.txt
+          grep -q '"streak"' fetch/status.json
 
       - name: 화질 단계 시험 (느리면 낮추고 다시 올림)
         run: build_linux/bh_quality_test
@@ -63,12 +59,12 @@ jobs:
           build_linux/blackhole_gles_snapshot --snapshot out/snapshot.bmp
           build_linux/blackhole_linux --video --out out/loop.webm --size 320x180 --seconds 1 --fps 6 $fixed
           test -s out/snapshot.bmp && test -s out/loop.webm
-          BLACKHOLE_PROFILE_FRAMES=build_linux/blackhole_profile_frames python tools/make_profile.py \
-            --lang Python:3,Kotlin:1 --contrib 12 --fps 6 --seconds 1 --out out/profile.gif \
-            --galaxy-out out/profile_galaxy.gif
-          test -s out/profile.gif && test -s out/profile_galaxy.gif
-          test -s out/profile.webp && test -s out/profile_galaxy.webp
-          python -c "from PIL import Image; im = Image.open('out/profile_galaxy.webp'); assert im.n_frames == 6 and im.size == (1680, 768), (im.size, im.n_frames); g = Image.open('out/profile_galaxy.gif'); assert g.size == (840, 384), g.size; print(im.size, g.size)"
+          build_linux/blackhole_profile --lang Python:3,Kotlin:1 --contrib 12 --fps 6 --seconds 1 \
+            --out out/profile.gif --galaxy-out out/profile_galaxy.gif
+          test -s out/profile.gif && test -s out/profile.webp && test -s out/status.json
+          webpmux -info out/profile_galaxy.webp | tee out/webp.txt | head -4
+          grep -q "Canvas size: 1680 x 768" out/webp.txt && grep -q "Number of frames: 6" out/webp.txt
+          file out/profile_galaxy.gif | grep -q "GIF image data, version 89a, 840 x 384"
           ls -la out
 
       - name: 프로필 GIF 미리 보기 올리기
@@ -78,9 +74,6 @@ jobs:
           path: |
             out/*.gif
             out/*.webp
-
-      - name: Python 문법 확인
-        run: python -m py_compile tools/make_profile.py
 
   windows:
     runs-on: windows-latest
