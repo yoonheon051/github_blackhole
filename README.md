@@ -241,12 +241,15 @@ GitHub Actions가 6시간마다 블랙홀 GIF를 두 가지 판으로 새로 만
    - classic PAT: `repo`, `read:user` 권한
    - 없으면 기본 토큰으로 공개 저장소·공개 contribution만 본다.
 
-로컬에서 미리 보기:
+로컬에서 미리 보기 (리눅스. 프레임은 C++ 판 `blackhole_profile_frames`가 그리므로 먼저 빌드한다. 준비물은 [6.1](#61-리눅스-우분투-2404-gnome)과 같다):
 
-```powershell
-python tools/make_profile.py --lang Python:3,Kotlin:2 --contrib 40 --out dist/blackhole.gif
-python tools/make_profile.py --out dist/blackhole.gif --galaxy-out dist/blackhole_galaxy.gif   # 두 판을 한 번에 (은하수 띠 판은 C++ 판 필요)
+```bash
+cmake -S wallpaper_cpp/linux -B build_linux -G Ninja && cmake --build build_linux --target blackhole_profile_frames
+python3 tools/make_profile.py --lang Python:3,Kotlin:2 --contrib 40 --out dist/blackhole.gif
+python3 tools/make_profile.py --out dist/blackhole.gif --galaxy-out dist/blackhole_galaxy.gif   # 두 판을 한 번에
 ```
+
+C++ 판은 환경 변수 `BLACKHOLE_PROFILE_FRAMES`, `build_linux/`, `PATH` 순서로 찾는다. 찾지 못하거나 그리다 실패하면 아무 파일도 쓰지 않고 실패로 끝난다.
 
 | 옵션 | 기본값 | 설명 |
 | --- | --- | --- |
@@ -254,7 +257,6 @@ python tools/make_profile.py --out dist/blackhole.gif --galaxy-out dist/blackhol
 | `--lang`, `--contrib` | - | 깃허브 조회 대신 값을 직접 지정. 언어는 `Kotlin` 또는 `Python:3,Kotlin:2`처럼 비중과 함께 |
 | `--width`, `--height` | 840, 300 | GIF 크기 |
 | `--fps`, `--seconds` | 12, 5 | 프레임 수, 반복 길이 |
-| `--renderer` | auto | GIF 프레임을 그릴 판. `auto`: C++ 판(`build_linux/blackhole_profile_frames` 또는 환경 변수 `BLACKHOLE_PROFILE_FRAMES`)이 있으면 쓰고 없거나 실패하면 Python 판, `cpp`·`python`: 그 판만 |
 
 GIF 옆에 `status.json`(언어별 비중, 7일 contribution, 크기, 스트릭, 쉰 시간, 오늘 contribution, 갱신 시각)도 같이 올라간다. 리눅스 배경화면이 `gh` 없이 돌 때 이 값을 쓴다.
 
@@ -263,17 +265,17 @@ GIF 옆에 `status.json`(언어별 비중, 7일 contribution, 크기, 스트릭,
 | 파일 | 역할 |
 | --- | --- |
 | `wallpaper_cpp/` | Windows 움직이는 배경화면 (C++ / Direct3D 11). 자세한 내용은 [wallpaper_cpp/README.md](wallpaper_cpp/README.md) |
-| `blackhole_linux.py` | 리눅스(GNOME) 배경화면. 정지 배경 또는 Hanabi용 반복 영상 |
-| `render.py` | 블랙홀·우주 배경 그리기 (numpy만 씀. 프로필 GIF·리눅스 배경이 쓰고, C++ 판의 기준이 됨) |
-| `triggers.py` | 깃허브 언어 → 색, 최근 7일 contribution → 크기, 새 커밋·PR 머지·릴리스 감지, 스트릭·쉰 시간 |
+| `wallpaper_cpp/linux/` | 리눅스(GNOME) 배경화면 `blackhole_linux`(정지 배경 또는 Hanabi용 반복 영상)와 프로필 프레임 프로그램 `blackhole_profile_frames` (C++ / OpenGL ES) |
+| `render.py` | 블랙홀·우주 배경 계산의 Python 기준판 (numpy). C++ 판 수치 비교와 README 이미지에 씀 |
+| `triggers.py` | 깃허브 언어 → 색, 최근 7일 contribution → 크기, 스트릭·쉰 시간. 프로필 GIF가 깃허브를 조회할 때 씀 |
 | `effects.py` | 사건 효과 (감겨 드는 가스, 핫스팟 플레어). README 이미지와 C++ 판 비교 시험의 기준 |
-| `tools/make_profile.py` | 프로필용 움직이는 GIF와 `status.json` 생성 (GIF 프레임은 C++ 판 `blackhole_profile_frames`가 있으면 그것으로, 없으면 Python 판으로) |
+| `tools/make_profile.py` | 프로필용 움직이는 GIF·WebP와 `status.json` 생성 (깃허브 조회는 `triggers.py`, 프레임은 C++ 판 `blackhole_profile_frames`) |
 | `tools/make_previews.py` | README 미리보기 이미지 생성 |
 | `tools/make_event_previews.py` | README 사건 효과 이미지(`docs/gallery/events.png`) 생성 |
-| `.github/workflows/profile.yml` | 6시간마다 프로필 GIF를 다시 만들어 `output` 브랜치에 올림. GIF 프레임용 C++ 판을 먼저 빌드함 (실패하면 Python 판) |
+| `.github/workflows/profile.yml` | 6시간마다 프로필 GIF를 다시 만들어 `output` 브랜치에 올림. GIF 프레임용 C++ 판을 먼저 빌드함 (빌드가 실패하면 그 회차는 올리지 않음) |
 | `.github/workflows/wallpaper_exe.yml` | `wallpaper_cpp/`가 바뀌면 `blackhole.exe`를 빌드해 [`wallpaper` 릴리스](../../releases/tag/wallpaper)에 올림 |
 | `.github/workflows/ci.yml` | PR마다 리눅스·Windows 빌드, C++ 판이 Python 판과 같은 값을 내는지 수치 비교(`wallpaper_cpp/tests/check_parity.py`) |
-| `requirements.txt` | Python 판이 쓰는 패키지 (numpy, Pillow) |
+| `requirements.txt` | Python 도구(`make_profile.py`, 비교 검사, README 이미지)가 쓰는 패키지 (numpy, Pillow) |
 | `docs/` | README 이미지 |
 
 ## 6. 설치와 실행
@@ -317,24 +319,26 @@ Windows 배경화면은 C++ / Direct3D 11로 만든 `blackhole.exe` 하나로 �
 
 ### 6.1 리눅스 (우분투 24.04 GNOME)
 
-GNOME(Wayland)에서는 프로그램이 바탕화면 아이콘 뒤에 창을 붙일 수 없어서 Windows 판 방식은 쓸 수 없다. 대신 `blackhole_linux.py`가 같은 그리기 코드(`render.py`, `triggers.py`)로 두 가지 방식을 제공한다.
+GNOME(Wayland)에서는 프로그램이 바탕화면 아이콘 뒤에 창을 붙일 수 없어서 Windows 판 방식은 쓸 수 없다. 대신 `wallpaper_cpp/linux`의 `blackhole_linux`(C++)가 두 가지 방식을 제공한다. 그리기는 프로필 GIF와 같은 OpenGL ES 렌더러를 화면 없이(EGL) 돌린다. GPU가 있으면 GPU를 쓰고, 없으면 Mesa가 CPU로 그린다. Python은 필요 없다.
 
 | 방식 | 명령 | 동작 |
 | --- | --- | --- |
-| 정지 배경 | `python3 blackhole_linux.py` | 모니터 해상도에 맞춰 한 장을 그려 GNOME 배경화면으로 지정한다. 그릴 때마다 원반이 조금씩 돌아간 모습이 된다 |
-| 움직이는 배경 | `python3 blackhole_linux.py --video` | 이음매 없이 반복되는 12초 영상(WebM, VP9)을 만들어 [Hanabi](https://github.com/jeffshee/gnome-ext-hanabi) 확장의 영상으로 지정한다 |
+| 정지 배경 | `./build_linux/blackhole_linux` | 모니터 해상도에 맞춰 한 장을 그려 GNOME 배경화면으로 지정한다. 그릴 때마다 원반이 조금씩 돌아간 모습이 된다 |
+| 움직이는 배경 | `./build_linux/blackhole_linux --video` | 이음매 없이 반복되는 12초 영상(WebM, VP9)을 만들어 [Hanabi](https://github.com/jeffshee/gnome-ext-hanabi) 확장의 영상으로 지정한다 |
 
-`--loop`를 붙이면 15분마다 깃허브 값을 다시 확인한다. `--video --loop`는 값(언어·크기·스트릭·식음)이 바뀌었을 때만 영상을 다시 만든다 (1080p 기준 약 50초).
+`--loop`를 붙이면 15분마다 깃허브 값을 다시 확인한다. `--video --loop`는 값(언어·크기·스트릭·식음)이 바뀌었을 때만 영상을 다시 만든다 (1080p 기준 GPU 없이 4코어에서 약 22초).
 
-**깃허브 값**: `gh`에 로그인돼 있으면 Windows 판처럼 직접 조회한다 (비공개 contribution, 스트릭, 쉰 시간 포함). `gh`가 없으면 Actions가 만든 `output` 브랜치의 `status.json`을 받아 쓴다 (언어, 7일 contribution, 스트릭, 쉰 시간). 다 받으면 `~/.local/share/github_blackhole/values.json`에 저장해 두고, 다음에 조회가 실패하면 받지 못한 값만 그 값으로 채운다 (쉰 시간은 저장한 뒤로 지난 만큼 더함). 저장한 값도 없으면 기본값으로 그린다. 아이디는 저장소 주인으로 정해진다 (`--login`으로 바꿀 수 있음).
+**깃허브 값**: `gh`에 로그인돼 있으면 Windows 판처럼 직접 조회한다 (비공개 contribution, 스트릭, 쉰 시간 포함). `gh`가 없으면 Actions가 만든 `output` 브랜치의 `status.json`을 받아 쓴다 (언어, 7일 contribution, 스트릭, 쉰 시간, 오늘 contribution). 다 받으면 `~/.local/share/github_blackhole/values.json`에 저장해 두고, 다음에 조회가 실패하면 받지 못한 값만 그 값으로 채운다 (쉰 시간은 저장한 뒤로 지난 만큼 더함). 저장한 값도 없으면 기본값으로 그린다. 아이디는 저장소 주인으로 정해진다 (`--login`으로 바꿀 수 있음).
 
-**1. 준비** (ffmpeg 없이 GStreamer로 인코딩한다. 우분투 데스크톱에는 대부분 이미 깔려 있다)
+**1. 준비와 빌드** (ffmpeg 없이 GStreamer로 인코딩한다. 우분투 데스크톱에는 GStreamer가 대부분 이미 깔려 있다)
 
 ```bash
-sudo apt install python3-numpy python3-pil gstreamer1.0-plugins-good libgtk-4-media-gstreamer
+sudo apt install cmake ninja-build g++ libegl-dev libgles-dev libegl-mesa0 libcurl4-openssl-dev zlib1g-dev \
+                 gstreamer1.0-tools gstreamer1.0-plugins-good libgtk-4-media-gstreamer
 git clone https://github.com/<아이디>/github_blackhole ~/github_blackhole
 cd ~/github_blackhole
-python3 blackhole_linux.py          # 정지 배경만 쓸 거면 여기서 끝
+cmake -S wallpaper_cpp/linux -B build_linux -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build_linux
+./build_linux/blackhole_linux          # 정지 배경만 쓸 거면 여기서 끝
 ```
 
 **2. Hanabi 설치** (움직이는 배경). Hanabi 최신판은 GNOME 50용이라 GNOME 46용 브랜치를 쓴다. meson이 있으면 `./run.sh install`, 없으면 아래처럼 직접 복사한다.
@@ -354,7 +358,7 @@ cp src/schemas/*.gschema.xml $E/schemas/ && glib-compile-schemas $E/schemas
 
 ```bash
 cd ~/github_blackhole
-python3 blackhole_linux.py --video                 # 영상을 만들어 Hanabi에 지정 + 같은 모습의 정지 배경
+./build_linux/blackhole_linux --video             # 영상을 만들어 Hanabi에 지정 + 같은 모습의 정지 배경
 gnome-extensions enable hanabi-extension@jeffshee.github.io
 ```
 
@@ -370,7 +374,7 @@ After=graphical-session.target
 PartOf=graphical-session.target
 
 [Service]
-ExecStart=/usr/bin/python3 %h/github_blackhole/blackhole_linux.py --video --loop
+ExecStart=%h/github_blackhole/build_linux/blackhole_linux --video --loop
 Restart=on-failure
 RestartSec=60
 
@@ -382,7 +386,7 @@ systemctl --user daemon-reload && systemctl --user enable --now github-blackhole
 
 정지 배경만 쓸 거면 `--video`를 뺀다.
 
-**끄기**: `gnome-extensions disable hanabi-extension@jeffshee.github.io` 후 `python3 blackhole_linux.py --restore` (처음 실행할 때 저장해 둔 원래 배경화면으로 돌아감). 자동 갱신도 끄려면 `systemctl --user disable --now github-blackhole.service`.
+**끄기**: `gnome-extensions disable hanabi-extension@jeffshee.github.io` 후 `./build_linux/blackhole_linux --restore` (처음 실행할 때 저장해 둔 원래 배경화면으로 돌아감). 자동 갱신도 끄려면 `systemctl --user disable --now github-blackhole.service`.
 
 | 옵션 | 설명 |
 | --- | --- |
@@ -391,7 +395,9 @@ systemctl --user daemon-reload && systemctl --user enable --now github-blackhole
 | `--restore` | 원래 배경화면으로 되돌림 |
 | `--login <아이디>` | `gh`가 없을 때 `status.json`을 받을 아이디 |
 | `--size 2560x1440` | 그림 크기. 기본은 가장 큰 모니터 해상도 |
-| `--lang`, `--contrib`, `--streak`, `--idle` | 값을 직접 지정해서 미리 보기 (Windows 판과 같음) |
+| `--lang`, `--contrib`, `--streak`, `--idle`, `--today` | 값을 직접 지정해서 미리 보기 (Windows 판과 같음) |
+| `--out a.png` / `--out a.webm` | 파일만 만들고 배경화면은 바꾸지 않음 |
+| `--fps`, `--seconds`, `--bitrate` | 영상의 초당 프레임, 길이, 비트레이트 |
 
 리눅스 판의 한계:
 
@@ -400,19 +406,7 @@ systemctl --user daemon-reload && systemctl --user enable --now github-blackhole
 - 영상 재생은 Hanabi가 한다. 하드웨어 디코딩(VA-API)이 없으면 CPU를 조금 쓰고, 창을 최대화하거나 전체화면이면 Hanabi가 재생을 멈춘다.
 - 만든 그림과 영상은 `~/.local/share/github_blackhole/`에 저장되고, 예전 것은 지워진다.
 
-**C++ 판 (Python 없이)**: `wallpaper_cpp/linux`의 `blackhole_linux`는 위 Python 판과 옵션·저장 위치·원래 배경화면 백업이 같다. 둘을 섞어 써도 되고, systemd 서비스의 `ExecStart`만 바꾸면 된다. 그리기는 프로필 GIF와 같은 OpenGL ES 렌더러를 화면 없이(EGL) 돌린다. GPU가 있으면 GPU를 쓰고, 없으면 Mesa가 CPU로 그린다.
-
-```bash
-sudo apt install cmake ninja-build g++ libegl-dev libgles-dev libegl-mesa0 libcurl4-openssl-dev zlib1g-dev \
-                 gstreamer1.0-tools gstreamer1.0-plugins-good
-cmake -S wallpaper_cpp/linux -B build_linux -G Ninja && cmake --build build_linux
-./build_linux/blackhole_linux --video              # python3 blackhole_linux.py --video 와 같음
-# 서비스: ExecStart=%h/github_blackhole/build_linux/blackhole_linux --video --loop
-```
-
-- `gh`가 없을 때도 `status.json`의 스트릭·쉰 시간·오늘 contribution까지 쓴다 (Python 판은 언어·크기만).
-- 1080p 12초 영상: GPU 없이 4코어에서 약 22초 (Python 판 약 50초). `--out a.png` / `--out a.webm`은 파일만 만들고 배경화면은 바꾸지 않는다.
-- `--today`, `--fps`, `--seconds`, `--bitrate` 옵션이 더 있다.
+예전에 있던 Python 판(`blackhole_linux.py`)은 없앴다. 쓰던 사람은 위처럼 빌드한 뒤 systemd 서비스의 `ExecStart`만 바꾸면 된다. 옵션, 저장 위치(`~/.local/share/github_blackhole/`), 원래 배경화면 백업이 같아서 그대로 이어진다.
 
 ## 7. 설정값
 
@@ -456,7 +450,7 @@ cmake -S wallpaper_cpp/linux -B build_linux -G Ninja && cmake --build build_linu
 - Windows 배경화면은 GPU(내장 GPU 우선)로 그린다. 1920×1080 모니터 2대에서 CPU는 한 코어의 약 2.5%, GPU 약 6%, 메모리 약 76MB를 쓴다. (예전 Python 판은 모니터 1대에 한 코어의 약 60%를 썼다. 자세한 측정은 [wallpaper_cpp/README.md](wallpaper_cpp/README.md))
 - 사건 효과는 CPU가 빛 점 목록만 만들고 GPU가 칠한다. 효과가 더하는 부하는 한 코어의 1% 미만이다.
 - 크기가 바뀔 때는 새 크기의 그림을 낮은 우선순위 스레드에서 구운 뒤 바꿔 끼운다.
-- **켜는 시간**: 빛 길 표·블랙홀 그림은 켤 때 한 번 구워서(864px 기준 약 0.5초) GPU로 올린다. 마지막으로 확인한 깃허브 값(언어·크기·스트릭 등)은 `%LOCALAPPDATA%\github_blackhole\state.json`에 저장해서, 켜자마자 그 크기·색·자전으로 시작한다. Python 판(리눅스 배경, C++ 판이 없을 때의 프로필 GIF)은 `render.py`의 계산 결과를 같은 폴더에 저장해 두고 다시 쓴다. 폴더를 지워도 괜찮다.
+- **켜는 시간**: 빛 길 표·블랙홀 그림은 켤 때 한 번 구워서(864px 기준 약 0.5초) GPU로 올린다. 마지막으로 확인한 깃허브 값(언어·크기·스트릭 등)은 `%LOCALAPPDATA%\github_blackhole\state.json`에 저장해서, 켜자마자 그 크기·색·자전으로 시작한다. Python 기준판(`render.py`, 비교 검사·README 이미지용)은 계산 결과를 같은 폴더에 저장해 두고 다시 쓴다. 폴더를 지워도 괜찮다.
 
 ## 9. 한계
 

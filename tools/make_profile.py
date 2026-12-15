@@ -5,17 +5,16 @@
 - 같은 이름의 움직이는 WebP 도 함께 저장 (blackhole.gif → blackhole.webp). GIF 는 256색이라 원반의 부드러운 빛이
   층져 보이는데, WebP 는 색 제한이 없어 매끈하고 크기도 약 1/3
 - 기본으로 2배 크기(1680×600)로 그려서 WebP 는 그대로(화면 배율 125~200% 에서도 선명), GIF 는 반으로 줄여 840×300
-- 같은 폴더에 현재 값(status.json)도 저장 (리눅스 판이 gh 없을 때 씀)
+- 같은 폴더에 현재 값(status.json)도 저장 (리눅스 배경화면이 gh 없을 때 씀)
 
 실행 예:
   python tools/make_profile.py --login yoonheon051 --out dist/blackhole.gif
   python tools/make_profile.py --lang Kotlin --contrib 40 --out test.gif    # 깃허브 조회 없이 테스트
   python tools/make_profile.py --out dist/blackhole.gif --galaxy-out dist/blackhole_galaxy.gif
       # 두 가지 판을 한 번에: 블랙홀만 / 아래에 은하수 띠(잔디 1년치)를 붙인 판 (조회는 한 번)
-필요: numpy, Pillow, (조회할 때) gh CLI
-GIF 프레임은 C++ 판(blackhole_profile_frames, GLES)이 있으면 그것으로 그림 (리눅스 판과 같은 셰이더, CPU 로도 약 4배 빠름).
-  찾는 곳: 환경 변수 BLACKHOLE_PROFILE_FRAMES → build_linux/ → PATH. 없거나 실패하면 Python 판으로 그림
-  (--renderer python 으로 Python 판만, --renderer cpp 로 C++ 판만 쓰게 할 수 있음)
+필요: numpy, Pillow, (조회할 때) gh CLI, C++ 프레임 프로그램 blackhole_profile_frames (GLES, 리눅스 배경화면과 같은 셰이더)
+  찾는 곳: 환경 변수 BLACKHOLE_PROFILE_FRAMES → build_linux/ → PATH. 없거나 실패하면 아무 파일도 쓰지 않고 실패로 끝냄
+  (Actions 가 output 브랜치에 올리지 않아서 지난번 그림이 그대로 남음)
 """
 import argparse
 import datetime as dt
@@ -31,7 +30,6 @@ sys.path.insert(0, ROOT)
 import numpy as np  # noqa: E402
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 
-import render  # noqa: E402
 import triggers as tg  # noqa: E402
 
 
@@ -45,9 +43,7 @@ def main():
     ap.add_argument("--height", type=int, default=300)
     ap.add_argument("--fps", type=int, default=12)
     ap.add_argument("--seconds", type=float, default=5.0, help="한 바퀴(반복) 길이")
-    ap.add_argument("--renderer", choices=["auto", "cpp", "python"], default="auto",
-                    help="GIF 프레임을 그릴 판. auto: C++ 판이 있으면 쓰고, 없거나 실패하면 Python 판")
-    ap.add_argument("--galaxy-out", help="은하수 띠 판도 만들어 이 경로에 저장 (C++ 판 필요. 못 그리면 블랙홀만 판을 복사)")
+    ap.add_argument("--galaxy-out", help="은하수 띠 판도 만들어 이 경로에 저장")
     ap.add_argument("--band-height", type=int, default=84, help="은하수 띠 높이 (px, GIF 기준)")
     ap.add_argument("--einstein", action=argparse.BooleanOptionalAction, default=True,
                     help="은하수 판: 띠가 블랙홀 바로 뒤를 지나고 렌즈를 그림 전체에 입혀 아인슈타인 고리가 생기게 "
@@ -69,44 +65,30 @@ def main():
     except Exception as e:  # noqa: BLE001
         print(f"깃허브 확인 실패, 아무것도 만들지 않음: {e}", file=sys.stderr)
         return 1
-    tint = tg.lang_palette(langs)
     scale = tg.contrib_to_scale(contrib)
     print(f"언어: {tg.describe_langs(langs)}  최근 {tg.CONTRIB_DAYS}일 contribution: {contrib}  크기: {scale:.2f}")
 
     ss = a.webp_scale
     W, H = a.width * ss, a.height * ss
     n = max(2, int(round(a.fps * a.seconds)))
-    frames = None
-    if a.renderer != "python":
-        frames = cpp_frames(W, H, a.fps, a.seconds, n, langs, contrib)
-        if frames is None and a.renderer == "cpp":
-            return 1
-        if frames is None:
-            print("Python 판으로 그림", file=sys.stderr)
+    # 두 판을 모두 그린 뒤에 저장 (하나라도 실패하면 아무 파일도 쓰지 않음)
+    frames = cpp_frames(W, H, a.fps, a.seconds, n, langs, contrib)
     if frames is None:
-        frames = python_frames(W, H, a.seconds, n, tint, scale)
+        return 1
+    streak, idle_h = (tg.streak_and_idle(cal, today=cal[-1][0]) if cal else (0, 0.0))
+    gframes = None
+    if a.galaxy_out:
+        gframes = cpp_frames(W, H, a.fps, a.seconds, n, langs, contrib,
+                             band=(a.band_height * ss, cal, streak, idle_h), einstein=a.einstein)
+        if gframes is None:
+            return 1
 
     save_gif(frames, a.out, a.fps, ss)
-
-    streak, idle_h = (tg.streak_and_idle(cal, today=cal[-1][0]) if cal else (0, 0.0))
-    if a.galaxy_out:
-        gframes = None
-        if a.renderer != "python":
-            gframes = cpp_frames(W, H, a.fps, a.seconds, n, langs, contrib,
-                                 band=(a.band_height * ss, cal, streak, idle_h), einstein=a.einstein)
-        if gframes is None:
-            if a.renderer == "cpp":
-                return 1
-            print("은하수 띠 판을 그리지 못해서 블랙홀만 판을 복사함", file=sys.stderr)
-            os.makedirs(os.path.dirname(os.path.abspath(a.galaxy_out)), exist_ok=True)
-            shutil.copyfile(a.out, a.galaxy_out)
-            if os.path.exists(webp_path(a.out)):
-                shutil.copyfile(webp_path(a.out), webp_path(a.galaxy_out))
-        else:
-            save_gif(gframes, a.galaxy_out, a.fps, ss)
+    if gframes is not None:
+        save_gif(gframes, a.galaxy_out, a.fps, ss)
 
     out_dir = os.path.dirname(os.path.abspath(a.out))
-    # 리눅스 판(gh 가 없을 때)이 쓸 수 있게 현재 값도 같이 저장
+    # 리눅스 배경화면(gh 가 없을 때)이 쓸 수 있게 현재 값도 같이 저장
     #   streak·idle_h·today 는 잔디 달력에서 (--contrib 로 직접 지정하면 빠짐. 읽는 쪽은 없는 값을 기본값으로 씀)
     status = {"languages": {k: round(v, 3) for k, v in langs.items()},
               "languages_text": tg.describe_langs(langs) if langs else "",
@@ -206,25 +188,8 @@ def cpp_frames(W, H, fps, seconds, n, langs, contrib, band=None, einstein=False)
     return list(data.reshape(n, out_h, W, 3))
 
 
-def python_frames(W, H, T, n, tint, scale):
-    """Python 판(numpy)으로 그린 프레임 목록"""
-    size = int(H * 1.9) // 2 * 2          # 원반 선이 화면 양옆까지 길게 뻗도록 세로보다 크게 그림
-    w, h = max(W, size), max(H, size)
-    bgd = render.make_space_background(w, h, w // 2, h // 2, size / 2 * render.HORIZON)
-    rd = render.BlackHoleRenderer(size, scale * 0.72)   # 최대 크기여도 블랙홀 고리가 위아래로 안 잘리게
-    frames = []
-    for i in range(n):
-        t = i / n * T
-        # 이음매 없는 반복: 지금 모습과 한 바퀴 전 모습을 섞어서 마지막 프레임이 첫 프레임으로 이어지게
-        f0 = render.render_still(W, H, size, 0, tint, t=t + T, renderer=rd, background=bgd).astype(np.float32)
-        f1 = render.render_still(W, H, size, 0, tint, t=t, renderer=rd, background=bgd).astype(np.float32)
-        k = t / T
-        frames.append(((1 - k) * f0 + k * f1).astype(np.uint8))
-    return frames
-
-
 def caption(img, lines):
-    """이미지 아래쪽에 어두운 그라데이션을 깔고 글씨를 씀"""
+    """이미지 아래쪽에 어두운 그라데이션을 깔고 글씨를 씀 (tools/make_previews.py 가 씀)"""
     w, h = img.size
     fs = max(14, round(min(w, h) * 0.05))
     try:

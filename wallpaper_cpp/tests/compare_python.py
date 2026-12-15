@@ -1,7 +1,7 @@
 """C++ 판 블랙홀이 Python 판(render.py)과 같은 모습인지 비교
 
 같은 조건(언어·contribution·스트릭·쉰 시간·크기·시각)으로
-  - Python: render.BlackHoleRenderer(...).compute(...)  (리눅스 배경화면 blackhole_linux.py 와 같은 계산)
+  - Python: render.BlackHoleRenderer(...).compute(...)
   - C++   : blackhole.exe --snapshot ... --black
 를 검은 배경 위에 그려 픽셀 차이를 재고, 나란히 놓은 그림과 차이 그림을 저장한다.
 

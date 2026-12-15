@@ -79,7 +79,7 @@ That's it.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Size | 0.55 | 0.60 | 0.67 | 0.74 | 0.82 | 0.90 | 1.00 |
 
-**Rendering.** Modeled on NASA's black hole visualization. The Windows wallpaper, the profile images and the optional Linux C++ build are drawn in C++ (`wallpaper_cpp/`); `render.py` is the numpy version used by the Linux Python script, and CI checks that both give the same numbers. Light paths are traced once at startup and baked into tables, so each frame only rotates the disk texture and draws the moving effects.
+**Rendering.** Modeled on NASA's black hole visualization. The Windows wallpaper, the Linux wallpaper and the profile images are all drawn in C++ (`wallpaper_cpp/`); `render.py` is the numpy reference, and CI checks that both give the same numbers. Light paths are traced once at startup and baked into tables, so each frame only rotates the disk texture and draws the moving effects.
 
 ### The physics: what's computed and what isn't
 
@@ -159,41 +159,47 @@ Test options: `.\blackhole.exe --window --lang Python:3,Kotlin:2 --contrib 40`, 
 
 ## Linux live wallpaper (Ubuntu 24.04 GNOME)
 
-GNOME on Wayland doesn't let apps sit behind the desktop icons, so the Windows approach doesn't work there. `blackhole_linux.py` uses the same renderer instead:
+GNOME on Wayland doesn't let apps sit behind the desktop icons, so the Windows approach doesn't work there. `blackhole_linux` (C++, in `wallpaper_cpp/linux`) does it another way. It renders with the same OpenGL ES renderer as the profile images, headless through EGL (GPU if present, otherwise Mesa on the CPU), and needs no Python.
 
-- `python3 blackhole_linux.py` draws one still at your monitor resolution and sets it as the GNOME background.
-- `python3 blackhole_linux.py --video` renders a seamless 12-second loop (WebM/VP9, encoded with GStreamer, no ffmpeg) and sets it as the video of the [Hanabi](https://github.com/jeffshee/gnome-ext-hanabi) live wallpaper extension. Use Hanabi's `gnome-46` branch on Ubuntu 24.04.
-- Add `--loop` to re-check GitHub every 15 minutes. With `--video` the loop is only re-rendered when language, size, streak or cooling changes (about 50 s at 1080p).
-- With a logged-in `gh` it reads your data directly (private contributions, streak, idle time). Without `gh` it reads `status.json` from the `output` branch (languages and 7-day contributions only).
-- A C++ build with the same options, files and wallpaper backup is in `wallpaper_cpp/linux` (`blackhole_linux`). It renders with the same OpenGL ES renderer as the profile GIF, headless through EGL (GPU if present, otherwise Mesa on the CPU), needs no Python, and makes the 1080p loop in about 22 s on 4 CPU cores (about 50 s for the Python script). Build: `cmake -S wallpaper_cpp/linux -B build_linux && cmake --build build_linux`, then `./build_linux/blackhole_linux --video`.
-- `--restore` puts your original background back.
+- `./build_linux/blackhole_linux` draws one still at your monitor resolution and sets it as the GNOME background.
+- `./build_linux/blackhole_linux --video` renders a seamless 12-second loop (WebM/VP9, encoded with GStreamer, no ffmpeg) and sets it as the video of the [Hanabi](https://github.com/jeffshee/gnome-ext-hanabi) live wallpaper extension. Use Hanabi's `gnome-46` branch on Ubuntu 24.04.
+- Add `--loop` to re-check GitHub every 15 minutes. With `--video` the loop is only re-rendered when language, size, streak or cooling changes (about 22 s at 1080p on 4 CPU cores).
+- With a logged-in `gh` it reads your data directly (private contributions, streak, idle time). Without `gh` it reads `status.json` from the `output` branch.
+- `--restore` puts your original background back. `--out a.png` / `--out a.webm` only writes the file.
 
 ```bash
-sudo apt install python3-numpy python3-pil gstreamer1.0-plugins-good libgtk-4-media-gstreamer
-python3 blackhole_linux.py --video
+sudo apt install cmake ninja-build g++ libegl-dev libgles-dev libegl-mesa0 libcurl4-openssl-dev zlib1g-dev \
+                 gstreamer1.0-tools gstreamer1.0-plugins-good libgtk-4-media-gstreamer
+cmake -S wallpaper_cpp/linux -B build_linux -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build_linux
+./build_linux/blackhole_linux --video
 gnome-extensions enable hanabi-extension@jeffshee.github.io   # on Wayland, log out and back in first
 ```
 
-See [section 7.1 of the Korean README](README.md#71-리눅스-우분투-2404-gnome) for installing Hanabi without meson and a systemd user service for auto-refresh. Activity effects (commits, merges, releases, today's light) are Windows-only.
+See [section 6.1 of the Korean README](README.md#61-리눅스-우분투-2404-gnome) for installing Hanabi without meson and a systemd user service for auto-refresh. Activity effects (commits, merges, releases, today's light) are Windows-only.
+
+The old Python version (`blackhole_linux.py`) has been removed. The C++ build uses the same options, files and wallpaper backup, so switching only means changing the systemd service's `ExecStart`.
 
 ## Local preview
 
+The frames are drawn by the C++ `blackhole_profile_frames`, so build it first (same packages as above). It is looked up via `$BLACKHOLE_PROFILE_FRAMES`, then in `build_linux/`, then on `PATH`; if it's missing or fails, nothing is written.
+
 ```bash
 pip install numpy pillow
+cmake -S wallpaper_cpp/linux -B build_linux -G Ninja && cmake --build build_linux --target blackhole_profile_frames
 python tools/make_profile.py --lang Python:3,Kotlin:2 --contrib 40 --out dist/blackhole.gif
 python tools/make_profile.py --login <you> --out dist/blackhole.gif   # real data, needs gh CLI
-python tools/make_profile.py --out dist/blackhole.gif --galaxy-out dist/blackhole_galaxy.gif   # both versions (galaxy needs the C++ frames program)
+python tools/make_profile.py --out dist/blackhole.gif --galaxy-out dist/blackhole_galaxy.gif   # both versions
 ```
 
 ## Files
 
 | File | Role |
 | --- | --- |
-| `render.py` | Reference renderer in numpy, used by the Linux Python wallpaper and as the profile fallback |
-| `triggers.py` | GitHub languages → colors, 7-day contributions → size |
+| `render.py` | Reference renderer in numpy: CI checks the C++ numbers against it, and it draws the README images |
+| `triggers.py` | GitHub languages → colors, 7-day contributions → size, streak and idle time (used by the profile workflow) |
 | `wallpaper_cpp/` | Windows live wallpaper (C++ / Direct3D 11) |
-| `blackhole_linux.py` | Linux (GNOME) wallpaper: still background or a looping video for Hanabi |
-| `tools/make_profile.py` | Profile GIF/WebP and `status.json` (frames from the C++ `blackhole_profile_frames`, falling back to Python) |
+| `wallpaper_cpp/linux/` | Linux (GNOME) wallpaper `blackhole_linux` (still or a looping video for Hanabi) and the profile frames program (C++ / OpenGL ES) |
+| `tools/make_profile.py` | Profile GIF/WebP and `status.json` (GitHub data via `triggers.py`, frames from the C++ `blackhole_profile_frames`) |
 | `.github/workflows/profile.yml` | Regenerates everything every 6 hours into the `output` branch |
 | `.github/workflows/wallpaper_exe.yml` | Builds `blackhole.exe` into the `wallpaper` release |
 

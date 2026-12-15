@@ -1,5 +1,5 @@
 # 블랙홀 - 리눅스용 C++ (OpenGL ES 3 / EGL)
-#   blackhole_linux         : GNOME 배경화면 (정지 그림 / Hanabi 영상). blackhole_linux.py 의 C++ 판
+#   blackhole_linux         : GNOME 배경화면 (정지 그림 / Hanabi 영상)
 #   blackhole_gles_snapshot : GLES 렌더러 확인용 스냅숏 (Python 판과 비교, tests/compare_*.py --exe)
 #   bh_parity_dump, bh_quality_test : 시험 (.github/workflows/ci.yml)
 # 그리기는 src/gles 의 GLES 렌더러·셰이더 (프로필 GIF 프레임도 같은 것)

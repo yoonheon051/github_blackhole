@@ -1,4 +1,4 @@
-// 블랙홀 배경화면 - 리눅스(GNOME) C++ 판 (blackhole_linux.py 를 옮긴 것, 같은 옵션·같은 파일)
+// 블랙홀 배경화면 - 리눅스(GNOME) 판 (예전 Python 판 blackhole_linux.py 를 옮긴 것, 같은 옵션·같은 파일)
 //
 // GNOME 은 바탕화면 아이콘 뒤에 창을 붙일 수 없어서, 화면 크기 그림·영상을 만들어 배경화면으로 지정함.
 //   blackhole_linux                   한 장 그려서 GNOME 배경화면으로 (그릴 때마다 원반이 조금씩 돈 모습)
@@ -98,7 +98,7 @@ public:
         return r_.ReadPixelsBgra();
     }
     // 이음매 없는 반복: 지금 모습과 한 바퀴 전 모습을 섞어서 마지막 프레임이 첫 프레임으로 이어지게
-    // (tools/make_profile.py·blackhole_linux.py 와 같은 방법)
+    // (tools/make_profile.py 와 같은 방법)
     void LoopFrame(double t, double T, std::vector<uint32_t>& out) {
         const std::vector<uint32_t> a = Frame(t + T), b = Frame(t);
         const int k = static_cast<int>(std::lround(t / T * 256));
