@@ -1,5 +1,5 @@
 #pragma once
-// GNOME 배경화면 설정 (blackhole_linux.py 와 같은 파일·설정을 씀 → 두 판을 섞어 써도 됨)
+// GNOME 배경화면 설정 (예전 Python 판 blackhole_linux.py 와 같은 파일·설정 → 그 판에서 그대로 넘어올 수 있음)
 #include <optional>
 #include <string>
 #include <utility>

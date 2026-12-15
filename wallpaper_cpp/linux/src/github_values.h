@@ -1,5 +1,5 @@
 #pragma once
-// 리눅스 판 깃허브 값 (blackhole_linux.py fetch_values 와 같음)
+// 리눅스 판 깃허브 값 (gh 로 직접 조회, 없으면 output 브랜치의 status.json)
 //   - gh CLI 에 로그인돼 있으면 직접 조회: 최근 7일 contribution 과 그 저장소들의 언어, 잔디(스트릭·쉰 시간·오늘)
 //   - 없으면 Actions 가 만든 output 브랜치의 공개 status.json (libcurl)
 // 계산(언어 비중·스트릭·쉰 시간)은 Windows 판과 같이 github/github_calc.* 를 씀 (triggers.py 와 같은 값)

@@ -57,7 +57,7 @@
 namespace bh {
 namespace {
 
-constexpr float kSizeRatio = 0.8f;   // 모니터 높이 대비 블랙홀 그림 크기 (blackhole_linux.py SIZE_RATIO 와 같은 뜻)
+constexpr float kSizeRatio = 0.8f;   // 모니터 높이 대비 블랙홀 그림 크기
 constexpr int kHotkeyId = 1;
 constexpr int kCrashLimit = 5;       // 10분 안에 이만큼 실패하면 포기 (계속 죽으면서 CPU 쓰지 않게)
 
