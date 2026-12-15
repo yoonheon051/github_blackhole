@@ -8,12 +8,12 @@
 // - 강착원반이 도는 모습을 이음매 없이 반복: t 의 모습과 t + 한 바퀴 의 모습을 t/한 바퀴 비율로 섞음
 // - 같은 이름의 움직이는 WebP 도 저장 (blackhole.gif → blackhole.webp). GIF 는 256색이라 원반의 부드러운 빛이
 //   층져 보이는데, WebP 는 색 제한이 없어 매끈함. 기본으로 2배(1680×600)로 그려 WebP 는 그대로, GIF 는 반으로 줄임
-// - --galaxy-out: 은하수 띠(잔디 1년치)를 넣은 판도. 결과 높이 = 세로 + 띠 높이 (아래로 더 잘라 옴).
+// - --galaxy-out: 은하수 띠(잔디 1년치)를 넣은 판도. 결과 높이 = 세로 + 띠 높이 (블랙홀 중심이 그림 가운데).
 //   실제 은하수처럼 왼쪽 아래에서 오른쪽 위로 비스듬히 지나고, 배경 그림에 미리 더해 블랙홀 렌즈에 같이 휨.
 //   기본(아인슈타인 고리): 띠가 블랙홀 바로 뒤를 지나고 렌즈를 그림 전체에 입힘
 //     → 띠가 그림자 둘레에 감기는 고리와 고리 안쪽의 뒤집힌 상이 생김 (관찰자 거리 = LENS_A)
 //   --no-einstein: 렌즈는 블랙홀 정사각형 안에만, 띠는 비켜 지나감
-//   스트릭 7일 이상이면 오늘 별 둘레를 위성이 돎 (한 바퀴 = 반복 길이라 이음매 없음)
+//   띠는 멈춰 있음 (배경화면의 위성·사건 효과는 넣지 않음)
 // - --out 과 같은 폴더에 현재 값(status.json)도 저장 (리눅스 배경화면이 gh 없을 때 output 브랜치에서 읽음)
 // - 조회·그리기·인코딩이 하나라도 실패하면 아무 파일도 쓰지 않고 1 로 끝남 (Actions 가 올리지 않아 지난 그림이 남음)
 // 그림 구성:
@@ -86,36 +86,11 @@ public:
         return out;
     }
 
-    // 하늘의 한 점(중심에서 dx, dy px)이 보이는 자리 (고리 바깥 밝은 상) — 위성 같은 움직이는 빛용
-    void Image(double& dx, double& dy) const {
-        const double beta = std::hypot(dx, dy) / pxPerB_;
-        if (beta < 1e-9) return;
-        const double k = lens_.ImageB(beta) / beta;
-        dx *= k;
-        dy *= k;
-    }
-
 private:
     phys::SkyLens lens_;
     double cx_, cy_, pxPerB_;
 };
 
-
-// 빛 점 하나를 RGB 프레임에 더함 (px 단위)
-void AddSplat(std::vector<float>& acc, int w, int h, float x, float y, float sigma, float amp, const float* c) {
-    const int x0 = std::max(0, static_cast<int>(x - 3 * sigma)), x1 = std::min(w - 1, static_cast<int>(x + 3 * sigma) + 1);
-    const int y0 = std::max(0, static_cast<int>(y - 3 * sigma)), y1 = std::min(h - 1, static_cast<int>(y + 3 * sigma) + 1);
-    const float k = 1 / (2 * sigma * sigma);
-    for (int py = y0; py <= y1; ++py) {
-        for (int px = x0; px <= x1; ++px) {
-            const float g = amp * std::exp(-((px - x) * (px - x) + (py - y) * (py - y)) * k);
-            float* p = &acc[(static_cast<size_t>(py) * w + px) * 3];
-            p[0] += g * c[0];
-            p[1] += g * c[1];
-            p[2] += g * c[2];
-        }
-    }
-}
 
 // JSON 숫자: digits 자리에서 반올림 (0.850 → 0.85)
 std::string Num(double v, int digits) {
@@ -193,7 +168,7 @@ bool RenderFrames(const Variant& vr, RgbFrames& out, std::string& err) {
         return false;
     }
     r.SetTint(PaletteAverage(palette));
-    const int ox = (cw - W) / 2, oy = (ch - H) / 2;   // 블랙홀은 위쪽 세로 H 의 가운데 그대로
+    const int ox = (cw - W) / 2, oy = (ch - outH) / 2;   // 블랙홀 중심 = 결과 그림 가운데 (은하수 판도)
     const double hc = (size - 1) / 2.0;
     const double hx = cw / 2 - size / 2 + hc, hy = ch / 2 - size / 2 + hc;   // 블랙홀 중심 (그림판 px)
     // 충돌 변수 1 이 몇 px 인지 (BakeGeometry 와 같은 눈금)
@@ -205,7 +180,7 @@ bool RenderFrames(const Variant& vr, RgbFrames& out, std::string& err) {
         look = MakeBandLook(vr.gs, true);
         // 그림이 낮고 넓어서 배경화면(모니터 높이 22%)보다 두껍게: 결과 높이의 약 31%
         diag = MakeBandLayout(0, W, static_cast<int>(outH * 1.4f), outH, true);
-        if (einstein) BandThrough(diag, W / 2.0f, H / 2.0f);   // 띠 가운데 줄이 블랙홀 중심을 지나게
+        if (einstein) BandThrough(diag, static_cast<float>(hx - ox), static_cast<float>(hy - oy));   // 띠 가운데 줄이 블랙홀 중심을 지나게
         std::vector<uint32_t> local(static_cast<size_t>(diag.w) * diag.h);
         PaintBand(look, diag.w, diag.h, local.data(), static_cast<size_t>(diag.w));
         BandLayout onCanvas = diag;
@@ -232,18 +207,7 @@ bool RenderFrames(const Variant& vr, RgbFrames& out, std::string& err) {
         }
     }
 
-    // 멈춰 있는 띠는 배경에 이미 있음. 위성만 프레임마다 더함
-    BandEffects bandFx;
-    float todayX = 0, todayY = 0;
-    std::vector<FxSplat> splats;
-    std::vector<float> acc;
-    if (band) {
-        float aspect = 1;
-        BandFxFrame(diag, look, aspect, todayX, todayY);
-        bandFx.SetSatellite(vr.gs.streak >= 7);
-        bandFx.SetSatellitePeriod(seconds);
-        acc.resize(static_cast<size_t>(W) * outH * 3);
-    }
+    // 띠는 배경에 이미 있고 멈춰 있음 (위성·사건 효과 없음)
     out.w = W;
     out.h = outH;
     out.frames.clear();
@@ -255,35 +219,14 @@ bool RenderFrames(const Variant& vr, RgbFrames& out, std::string& err) {
         r.Draw(t * phys::SPIN_SPEED);
         const std::vector<uint32_t> b = r.ReadPixelsBgra();
         const double k = t / seconds;   // (1 - k) × 한 바퀴 뒤 + k × 지금
-        if (band) {   // 위성: 띠 자기 좌표 → 결과 그림 좌표
-            std::fill(acc.begin(), acc.end(), 0.0f);
-            const float unit = static_cast<float>(diag.FxUnit()), c = std::cos(diag.angle), sn = std::sin(diag.angle);
-            bandFx.Build(t, static_cast<float>(diag.w) / unit, todayX, todayY, palette, splats);
-            for (const FxSplat& s : splats) {
-                const float col[3] = {s.r, s.g, s.b}, lx = s.x * unit, ly = s.y * unit;
-                double px = diag.x + lx * c - ly * sn, py = diag.y + lx * sn + ly * c;
-                if (lens) {   // 하늘이 휜 만큼 위성도 옮김 (고리 바깥 밝은 상)
-                    double dx = px + ox - hx, dy = py + oy - hy;
-                    lens->Image(dx, dy);
-                    px = hx + dx - ox;
-                    py = hy + dy - oy;
-                }
-                AddSplat(acc, W, outH, static_cast<float>(px), static_cast<float>(py), std::max(s.sigma * unit, 0.5f),
-                         s.amp, col);
-            }
-        }
         std::vector<uint8_t> rgb(static_cast<size_t>(W) * outH * 3);
         uint8_t* p = rgb.data();
         for (int y = 0; y < outH; ++y) {
             const size_t row = static_cast<size_t>(y + oy) * cw + ox;
             for (int x = 0; x < W; ++x) {
                 const uint32_t pa = a[row + x], pb = b[row + x];
-                const float* add = band ? &acc[(static_cast<size_t>(y) * W + x) * 3] : nullptr;
-                int ci = 0;
                 for (int sh : {16, 8, 0}) {   // BGRA → R, G, B
-                    double v = (1 - k) * ((pa >> sh) & 255) + k * ((pb >> sh) & 255);
-                    if (add) v += add[ci] * 255.0;
-                    ++ci;
+                    const double v = (1 - k) * ((pa >> sh) & 255) + k * ((pb >> sh) & 255);
                     *p++ = static_cast<uint8_t>(std::lround(std::min(v, 255.0)));
                 }
             }
