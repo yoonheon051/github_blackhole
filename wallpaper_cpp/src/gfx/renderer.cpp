@@ -282,7 +282,7 @@ bool Renderer::CreateEffects() {
     bd.StructureByteStride = sizeof(FxSplat);
     if (SUCCEEDED(hr)) hr = dev->CreateBuffer(&bd, nullptr, &fxBuf_);
     if (SUCCEEDED(hr)) hr = dev->CreateShaderResourceView(fxBuf_.Get(), nullptr, &fxSrv_);
-    // 빛은 더하기만 (8비트 화면이라 1 을 넘으면 1 로 잘림 = Python 의 min(… , 255) 와 같음)
+    // 빛은 더하기만 (8비트 화면이라 1 을 넘으면 1 로 잘림)
     D3D11_BLEND_DESC bl{};
     auto& rt = bl.RenderTarget[0];
     rt.BlendEnable = TRUE;

@@ -1,4 +1,4 @@
-// 블랙홀 배경화면 - 리눅스(GNOME) 판 (예전 Python 판 blackhole_linux.py 를 옮긴 것, 같은 옵션·같은 파일)
+// 블랙홀 배경화면 - 리눅스(GNOME) 판 (예전 Python 판 blackhole_linux.py 와 같은 옵션·같은 파일)
 //
 // GNOME 은 바탕화면 아이콘 뒤에 창을 붙일 수 없어서, 화면 크기 그림·영상을 만들어 배경화면으로 지정함.
 //   blackhole_linux                   한 장 그려서 GNOME 배경화면으로 (그릴 때마다 원반이 조금씩 돈 모습)
@@ -10,8 +10,8 @@
 //   테스트: --lang Python:3,Kotlin:2 --contrib 40 --streak 14 --idle 120 --size 2560x1440
 //
 // 그리기는 GLES 렌더러(src/gles)를 EGL 로 화면 없이 돌림 → GPU 가 있으면 GPU,
-// 없으면 Mesa llvmpipe(CPU). Python·numpy 가 필요 없음. GPU 없이 4코어에서 1920x1080 12초 영상이 약 22초
-// (그리기 18초 + 인코딩. Python 판은 그리기만 약 26초)
+// 없으면 Mesa llvmpipe(CPU). GPU 없이 4코어에서 1920x1080 12초 영상이 약 22초
+// (그리기 18초 + 인코딩)
 #include <sys/wait.h>
 
 #include <chrono>
@@ -40,8 +40,8 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int kPollS = 15 * 60;   // triggers.py GITHUB_POLL_S
-constexpr int kStreakFull = 14;   // triggers.py STREAK_FULL (영상 다시 만들지 정할 때만 씀)
+constexpr int kPollS = 15 * 60;   // 깃허브 확인 주기 (constants.h GITHUB_POLL_S)
+constexpr int kStreakFull = 14;   // constants.h STREAK_FULL (영상 다시 만들지 정할 때만 씀)
 
 struct Options {
     bool loop = false, video = false, restore = false;
@@ -83,7 +83,7 @@ public:
         heat_ = t.heat;
         LiveConfig cfg;
         cfg.canvasW = w;
-        cfg.canvasH = h;   // sizeOfWidth 0 → 블랙홀 = 화면 높이 × 0.8 (Windows·Python 판과 같음)
+        cfg.canvasH = h;   // sizeOfWidth 0 → 블랙홀 = 화면 높이 × 0.8 (Windows 판과 같음)
         const HoleLayout hole = LiveScene::Layout(cfg);
         const phys::HoleGeometry g = phys::BakeGeometry(hole.size, scale_, kerr_);
         if (!r_.Init(w, h, hole, {ctrl.palette(), ctrl.dim(), scale_, kerr_}, g)) {

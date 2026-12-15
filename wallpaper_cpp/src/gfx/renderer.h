@@ -33,12 +33,12 @@ struct SceneParams {
 
 class Renderer {
 public:
-    // blackBg: 배경 대신 검정 (Python 결과와 비교하는 스냅숏용)
+    // blackBg: 배경 대신 검정 (블랙홀만 확인하는 스냅숏용)
     // bands: 은하수 띠 (holes 와 같은 모니터 순서, 비우면 없음)
     bool Init(Gpu& gpu, const std::vector<HoleLayout>& holes, const SceneParams& scene, bool blackBg = false,
               const std::vector<BandLayout>& bands = {});
 
-    // tw: 원반이 돈 양 (render.py 의 t × SPIN_SPEED). 보이는 블랙홀만 그리고 화면에 내보냄
+    // tw: 원반이 돈 양 (초 × SPIN_SPEED). 보이는 블랙홀만 그리고 화면에 내보냄
     HRESULT DrawAndPresent(double tw, const std::vector<bool>& visible);
     // 그리기만 (스냅숏용). 바뀐 사각형을 돌려줌 (비어 있으면 전체)
     std::vector<RECT> Draw(double tw, const std::vector<bool>& visible);

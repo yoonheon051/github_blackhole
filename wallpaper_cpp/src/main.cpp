@@ -1,5 +1,5 @@
 // 블랙홀 움직이는 배경화면 (C++ / Direct3D 11)
-// 깃허브 상태는 github/triggers.* 가 낮은 우선순위 워커 스레드에서 확인하고(Python 판 triggers.py 를 옮긴 것), 여기서 부드럽게 반영
+// 깃허브 상태는 github/triggers.* 가 낮은 우선순위 워커 스레드에서 확인하고, 여기서 부드럽게 반영
 //
 // 실행 옵션
 //   --window          바탕화면 대신 보통 창에 그림 (개발·확인용, 창을 닫으면 끝)
@@ -15,9 +15,8 @@
 //   --demo            깃허브 사건 대신 몇 초마다 가짜 사건 (확인용)
 //   --offline         깃허브를 확인하지 않음 (state.json·옵션 값으로 고정)
 //   --check-github [watch]   깃허브 확인을 한 번 하고 기록에 남긴 뒤 끝 (watch: 사건 감시 시험도)
-//   --snapshot a.bmp [--size 864] [--t 1.3] [--black]   블랙홀 하나를 BMP 로 저장하고 끝 (Python 과 비교용)
-//       [--fx commit:3,merge:1] [--today N] [--fx-rand 파일]   0초에 사건을 일으키고 t 초 뒤 효과까지 그림
-//       (--fx-rand: Python 이 뽑은 난수(0~1, 한 줄에 하나)를 그대로 써서 같은 모양으로)
+//   --snapshot a.bmp [--size 864] [--t 1.3] [--black]   블랙홀 하나를 BMP 로 저장하고 끝 (확인용)
+//       [--fx commit:3,merge:1] [--today N]   0초에 사건을 일으키고 t 초 뒤 효과까지 그림
 //   --snapshot a.bmp --desktop 1920x1080 [--taskbar 48] [--t 2] [--fx merge:1] [--fake-calendar]
 //       바탕화면 전체(배경 + 블랙홀 + 작업표시줄 위 은하수 띠)를 BMP 로 (띠 확인용. 달력이 없으면 가짜 잔디)
 //   --no-band         은하수 띠를 그리지 않음
@@ -80,9 +79,7 @@ struct Options {
     int snapSize = 864;
     double snapT = 1.3;
     bool snapBlack = false;
-    bool dumpGeometry = false;   // --dump-geometry (스냅숏과 같이)
     std::string snapFx;          // --fx kind:n,...
-    std::wstring snapFxRand;     // --fx-rand
     int deskW = 0, deskH = 0;    // --desktop WxH (바탕화면 전체 스냅숏)
     int taskbar = 48;            // --taskbar
     bool fakeCalendar = false;   // --fake-calendar
@@ -138,9 +135,7 @@ Options ParseOptions() {
         else if (a == L"--size") o.snapSize = std::max(16, _wtoi(next()) / 2 * 2);
         else if (a == L"--t") o.snapT = _wtof(next());
         else if (a == L"--black") o.snapBlack = true;
-        else if (a == L"--dump-geometry") o.dumpGeometry = true;
         else if (a == L"--fx") o.snapFx = Narrow(next());
-        else if (a == L"--fx-rand") o.snapFxRand = next();
         else if (a == L"--desktop") {
             const std::wstring v = next();
             const size_t x = v.find(L'x');
@@ -185,7 +180,7 @@ double ProcessCpuSeconds() {
     return sec(k) + sec(u);
 }
 
-// CPU 사용량을 '한 코어 기준 %'로 주기적으로 기록 (Python 판 README 의 "한 코어의 약 60%"와 비교용)
+// CPU 사용량을 '한 코어 기준 %'로 주기적으로 기록
 class CpuMeter {
 public:
     void Start(double now) {
@@ -210,7 +205,7 @@ struct Scene {
     float spin = 1;   // 회전 속도 배율 (스트릭)
 };
 
-// 비교용 스냅숏: 블랙홀 하나를 화면 없이 그려서 BMP 로 저장 (tests/compare_python.py 가 Python 결과와 비교)
+// 확인용 스냅숏: 블랙홀 하나(또는 --desktop 이면 바탕화면 전체)를 화면 없이 그려서 BMP 로 저장
 int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
     Gpu gpu;
     const bool desk = opt.deskW > 0;
@@ -232,7 +227,7 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
         }
     }
     SceneParams params = scene.params;
-    params.fullLens = desk && opt.FullLens();   // 블랙홀 하나 비교용 스냅숏은 Python 판과 같게 (렌즈는 정사각형 안만)
+    params.fullLens = desk && opt.FullLens();   // 블랙홀 하나 스냅숏은 렌즈를 정사각형 안만
     if (!r.Init(gpu, holes, params, opt.snapBlack, bands)) return 1;
     const BandLook look = MakeBandLook(state, opt.diagonal);
     r.SetBandLook(look);
@@ -258,14 +253,8 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
         Log(L"스냅숏 띠: %dx%d (y %d), 빛 점 %zu개", b.w, b.h, b.y, per[0].size());
     }
     if (!opt.snapFx.empty() || opt.today > 0) {
-        // 0초에 사건 → t 초까지 30fps 로 진행한 효과 (tools/make_event_previews.py play 와 같음)
+        // 0초에 사건 → t 초까지 30fps 로 진행한 효과
         HoleEffects fx;
-        if (!opt.snapFxRand.empty()) {
-            std::ifstream in(opt.snapFxRand);
-            std::vector<double> vals;
-            for (double v; in >> v;) vals.push_back(v);
-            fx.random().SetReplay(std::move(vals));
-        }
         fx.SetAmbient(std::max(opt.today, 0), 0.0);
         size_t pos = 0;
         while (pos < opt.snapFx.size()) {
@@ -306,21 +295,6 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
     CloseHandle(f);
     Log(L"스냅숏 저장: %s", opt.snapPath.c_str());
 
-    if (opt.dumpGeometry) {   // 굽기 중간값을 Python 과 비교하려고 float32 원시 파일로 저장
-        const phys::HoleGeometry g = phys::BakeGeometry(opt.snapSize, scene.params.scale, scene.params.kerr);
-        const std::vector<float> tex0 = phys::ComputeDiskTexture(0), tex1 = phys::ComputeDiskTexture(1);
-        const std::pair<const wchar_t*, const std::vector<float>*> arrays[] = {
-            {L"dAmp", &g.dAmp}, {L"dPhi", &g.dPhi}, {L"dOm", &g.dOm}, {L"texRow", &g.texRow},
-            {L"shadow", &g.shadow}, {L"glow", &g.glow}, {L"th", &g.th}, {L"lensX", &g.lensX}, {L"lensY", &g.lensY},
-            {L"tex0", &tex0}, {L"tex1", &tex1}};
-        for (const auto& [name, arr] : arrays) {
-            const std::wstring path = opt.snapPath + L"." + name + L".f32";
-            HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
-            if (h == INVALID_HANDLE_VALUE) continue;
-            WriteFile(h, arr->data(), static_cast<DWORD>(arr->size() * 4), &w, nullptr);
-            CloseHandle(h);
-        }
-    }
     return 0;
 }
 
@@ -357,7 +331,7 @@ void ApplyOverrides(const Options& opt, GithubState& s) {
     if (opt.today >= 0) s.today = opt.today;
 }
 
-// 켤 때 첫 값: 지난번에 확인한 state.json (triggers.py _load_state 와 같음)
+// 켤 때 첫 값: 지난번에 확인한 state.json
 //   쉰 시간은 저장한 뒤 지난 만큼 늘리고, 오늘 contribution 은 저장한 날이 오늘일 때만
 GithubState InitialState(const Options& opt) {
     GithubState s;

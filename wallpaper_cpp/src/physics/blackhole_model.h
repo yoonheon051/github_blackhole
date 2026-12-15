@@ -1,9 +1,9 @@
 #pragma once
-// render.py 의 '무거운 계산'을 옮긴 것 (켤 때·크기나 자전이 바뀔 때만, GPU 와 무관)
+// 블랙홀의 '무거운 계산' (켤 때·크기나 자전이 바뀔 때만, GPU 와 무관)
 //   PhotonTable   ← _photon_table   : 블랙홀 옆을 지나는 빛의 길 표
 //   DiskTextures  ← _disk_textures  : 원반 무늬 표 (log r × 각도, 흐림 단계 5개)
 //   BakeGeometry  ← BlackHoleRenderer._build : 픽셀마다 빛이 원반 어디에 닿는지
-// 결과는 매 프레임 셰이더가 읽는 값들 (render.py 의 _SAVED 와 같은 것)
+// 결과는 매 프레임 셰이더가 읽는 값들
 #include <atomic>
 #include <vector>
 

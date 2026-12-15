@@ -1,5 +1,5 @@
 #pragma once
-// 깃허브 사건에 반응하는 일회성 효과 (effects.py HoleEffects 를 옮긴 것)
+// 깃허브 사건에 반응하는 일회성 효과
 //   - 빨려 드는 빛 (커밋·새 저장소): 원반을 따라 감겨 들다가 ISCO 를 넘으면 곤두박질, 붉어지며 사라짐
 //   - 핫스팟 플레어 (PR 머지·릴리스): 원반 안쪽 가장자리에서 밝은 점이 몇 바퀴 돎 (도플러로 깜빡임)
 //   - 오늘의 빛 (오늘 contribution): 그 수만큼 작은 빛 조각이 1분 남짓 걸려 천천히 감겨 듦
@@ -27,27 +27,19 @@ struct FxSplat {
 };
 static_assert(sizeof(FxSplat) == 32, "fx.hlsl 과 크기가 달라짐");
 
-// 효과 모양을 정하는 난수. 비교 시험 때는 Python 이 뽑은 값(0~1)을 그대로 다시 씀
+// 효과 모양을 정하는 난수
 class FxRandom {
 public:
     FxRandom() : gen_(std::random_device{}()) {}
-    void SetReplay(std::vector<double> values) {
-        replay_ = std::move(values);
-        pos_ = 0;
-    }
-    double Uniform(double lo, double hi);
+    double Uniform(double lo, double hi) { return std::uniform_real_distribution<double>(lo, hi)(gen_); }
 
 private:
     std::mt19937_64 gen_;
-    std::vector<double> replay_;
-    size_t pos_ = 0;
 };
 
 class HoleEffects {
 public:
     static constexpr size_t kMaxSplats = 4096;   // GPU 버퍼 크기 (이보다 많으면 나머지는 버림)
-
-    FxRandom& random() { return rng_; }
 
     // 사건 → 효과 (kind: commit / repo / merge / release)
     void Trigger(const std::string& kind, int n, double now);

@@ -1,6 +1,6 @@
 #pragma once
-// 깃허브 API 부르기 (triggers.py _gh 를 옮긴 것)
-//   Python 판은 부를 때마다 gh.exe 를 새로 켰지만(1분마다 몇 번씩), 여기서는 WinHTTP 로 직접 부르고
+// 깃허브 API 부르기
+//   부를 때마다 gh.exe 를 새로 켜지 않고(1분마다 몇 번씩 부르므로), WinHTTP 로 직접 부르고
 //   gh 는 로그인 토큰을 받을 때 한 번만 켬 (`gh auth token`). 연결도 다시 씀 (keep-alive).
 //   토큰은 메모리에만 두고 기록·파일에 남기지 않음. 보내는 곳은 api.github.com 뿐.
 #include <windows.h>

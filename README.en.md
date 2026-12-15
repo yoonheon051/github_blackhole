@@ -79,11 +79,11 @@ That's it.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Size | 0.55 | 0.60 | 0.67 | 0.74 | 0.82 | 0.90 | 1.00 |
 
-**Rendering.** Modeled on NASA's black hole visualization. The Windows wallpaper, the Linux wallpaper and the profile images are all drawn in C++ (`wallpaper_cpp/`); `render.py` is the numpy reference, and CI checks that both give the same numbers. Light paths are traced once at startup and baked into tables, so each frame only rotates the disk texture and draws the moving effects.
+**Rendering.** Modeled on NASA's black hole visualization. The Windows wallpaper, the Linux wallpaper and the profile images are all drawn in C++ (`wallpaper_cpp/`); the only Python left is `tools/make_profile.py`, which packs the profile frames into GIF/WebP. Light paths are traced once at startup and baked into tables, so each frame only rotates the disk texture and draws the moving effects.
 
 ### The physics: what's computed and what isn't
 
-The picture is a physically computed skeleton with an artistic skin on top. The code is in `wallpaper_cpp/src/physics/blackhole_model.cpp` (and `render.py`). Lengths are in Schwarzschild radii (rs, the event horizon radius).
+The picture is a physically computed skeleton with an artistic skin on top. The code is in `wallpaper_cpp/src/physics/blackhole_model.cpp`. Lengths are in Schwarzschild radii (rs, the event horizon radius).
 
 **Computed**
 
@@ -107,7 +107,7 @@ The picture is a physically computed skeleton with an artistic skin on top. The 
 | Disk color | GitHub language colors, each language owning a share of the disk | Blackbody color set by temperature. Mostly X-ray (stellar-mass) or ultraviolet (supermassive); to the eye a bluish white |
 | Brightness profile | Falls off as `(r_in/r)^0.4`, so it stays fairly bright out to the edge | Thin-disk theory (Novikov–Thorne) falls roughly as r^-3 and goes to zero at the inner edge: closer to a narrow bright ring |
 | Inner edge | 2.3 rs without spin (`R_IN`); with spin, 2.3 × (ISCO/6)^0.6, deliberately softened | Without spin there's no disk inside the ISCO at 3 rs. This picture draws the disk 0.7 rs further in |
-| Disk streaks | A precomputed noise texture (`gen_disk_noise.py`) rotated at Keplerian speed, two layers crossfading every 9 s so it never winds up forever | Gas clumping and tearing apart through magnetic turbulence; simulating it takes a supercomputer |
+| Disk streaks | A precomputed noise texture (`physics/disk_noise_data.h`) rotated at Keplerian speed, two layers crossfading every 9 s so it never winds up forever | Gas clumping and tearing apart through magnetic turbulence; simulating it takes a supercomputer |
 | Disk thickness | Zero | Thin, but with real thickness, puffing up near the center |
 | Spinning black hole | Light paths stay Schwarzschild; the image is warped so only the shadow's edges match Kerr values | Light paths themselves are twisted (frame dragging), and the disk images distort asymmetrically |
 | Observer distance | Disk and shadow assume an observer infinitely far away; only the background lensing puts the observer at 9 rs | One observer sees both. With an observer at infinity the Einstein ring moves infinitely far from the shadow, off screen; an observer truly at 9 rs would see the disk much larger and distorted by perspective. The two are split so the ring sits around the shadow |
@@ -181,7 +181,7 @@ The old Python version (`blackhole_linux.py`) has been removed. The C++ build us
 
 ## Local preview
 
-The frames are drawn by the C++ `blackhole_profile_frames`, so build it first (same packages as above). It is looked up via `$BLACKHOLE_PROFILE_FRAMES`, then in `build_linux/`, then on `PATH`; if it's missing or fails, nothing is written.
+The GitHub lookup and the frames are done by the C++ `blackhole_profile_frames`, so build it first (same packages as above). It is looked up via `$BLACKHOLE_PROFILE_FRAMES`, then in `build_linux/`, then on `PATH`; if it's missing or fails, nothing is written.
 
 ```bash
 pip install numpy pillow
@@ -195,11 +195,9 @@ python tools/make_profile.py --out dist/blackhole.gif --galaxy-out dist/blackhol
 
 | File | Role |
 | --- | --- |
-| `render.py` | Reference renderer in numpy: CI checks the C++ numbers against it, and it draws the README images |
-| `triggers.py` | GitHub languages → colors, 7-day contributions → size, streak and idle time (used by the profile workflow) |
 | `wallpaper_cpp/` | Windows live wallpaper (C++ / Direct3D 11) |
-| `wallpaper_cpp/linux/` | Linux (GNOME) wallpaper `blackhole_linux` (still or a looping video for Hanabi) and the profile frames program (C++ / OpenGL ES) |
-| `tools/make_profile.py` | Profile GIF/WebP and `status.json` (GitHub data via `triggers.py`, frames from the C++ `blackhole_profile_frames`) |
+| `wallpaper_cpp/linux/` | Linux (GNOME) wallpaper `blackhole_linux` (still or a looping video for Hanabi) and the profile program `blackhole_profile_frames` (GitHub lookup + frames, C++ / OpenGL ES) |
+| `tools/make_profile.py` | Runs `blackhole_profile_frames` and packs its frames into the profile GIF/WebP, plus `status.json` |
 | `.github/workflows/profile.yml` | Regenerates everything every 6 hours into the `output` branch |
 | `.github/workflows/wallpaper_exe.yml` | Builds `blackhole.exe` into the `wallpaper` release |
 

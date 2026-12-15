@@ -1,6 +1,6 @@
 #pragma once
 // 창 없이 도는 프로그램이라 오류를 볼 곳이 없으니, 기록을 파일로 남김
-// %LOCALAPPDATA%\github_blackhole\blackhole_cpp.log (Python 판 캐시 폴더와 같은 곳)
+// %LOCALAPPDATA%\github_blackhole\blackhole_cpp.log (state.json 과 같은 폴더)
 #include <string>
 
 namespace bh {

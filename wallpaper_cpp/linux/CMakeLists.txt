@@ -1,7 +1,8 @@
 # 블랙홀 - 리눅스용 C++ (OpenGL ES 3 / EGL)
 #   blackhole_linux         : GNOME 배경화면 (정지 그림 / Hanabi 영상)
-#   blackhole_gles_snapshot : GLES 렌더러 확인용 스냅숏 (Python 판과 비교, tests/compare_*.py --exe)
-#   bh_parity_dump, bh_quality_test : 시험 (.github/workflows/ci.yml)
+#   blackhole_gles_snapshot : GLES 렌더러 확인용 스냅숏 (CI 에서 셰이더가 도는지 확인)
+#   blackhole_profile_frames : 깃허브 프로필 이미지 (깃허브 조회 + 프레임, tools/make_profile.py 가 씀)
+#   bh_quality_test, bh_shader_constants_test : 시험 (.github/workflows/ci.yml)
 # 그리기는 src/gles 의 GLES 렌더러·셰이더 (프로필 GIF 프레임도 같은 것)
 #
 #   sudo apt install cmake g++ libegl-dev libgles-dev libegl-mesa0 libcurl4-openssl-dev zlib1g-dev
@@ -56,12 +57,14 @@ add_executable(blackhole_gles_snapshot
 target_link_libraries(blackhole_gles_snapshot PRIVATE bh_core PkgConfig::EGL ZLIB::ZLIB)
 target_compile_options(blackhole_gles_snapshot PRIVATE -Wall -Wextra)
 
-# 깃허브 프로필 GIF 프레임 (tools/make_profile.py 가 있으면 씀. Actions 에서 Python 판 대신)
+# 깃허브 프로필 GIF: 깃허브 조회(--fetch-github)와 프레임 그리기 (tools/make_profile.py 가 불러 씀)
 add_executable(blackhole_profile_frames
     src/profile_main.cpp
+    src/github_values.cpp
+    src/gnome.cpp
     src/egl_offscreen.cpp
 )
-target_link_libraries(blackhole_profile_frames PRIVATE bh_core PkgConfig::EGL)
+target_link_libraries(blackhole_profile_frames PRIVATE bh_core PkgConfig::EGL CURL::libcurl)
 target_compile_options(blackhole_profile_frames PRIVATE -Wall -Wextra)
 
 add_executable(blackhole_linux
@@ -76,11 +79,13 @@ target_compile_options(blackhole_linux PRIVATE -Wall -Wextra)
 # gh 도 --login 도 없을 때 git remote 에서 저장소 주인을 찾으려고
 get_filename_component(BH_REPO_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../.. ABSOLUTE)
 target_compile_definitions(blackhole_linux PRIVATE BH_REPO_DIR="${BH_REPO_DIR}")
+target_compile_definitions(blackhole_profile_frames PRIVATE BH_REPO_DIR="${BH_REPO_DIR}")
 
-# 시험 (CI 에서 씀): Python 판과 수치 비교용 (tests/check_parity.py)
-add_executable(bh_parity_dump ../tests/parity_dump.cpp)
-target_link_libraries(bh_parity_dump PRIVATE bh_core)
-target_compile_options(bh_parity_dump PRIVATE -Wall -Wextra)
+# 시험 (CI 에서 씀): constants.h 와 두 셰이더(HLSL·GLSL)에 적힌 같은 이름의 값이 같은지
+add_executable(bh_shader_constants_test ../tests/shader_constants_test.cpp)
+target_include_directories(bh_shader_constants_test PRIVATE ${BH_SRC})
+target_compile_definitions(bh_shader_constants_test PRIVATE BH_SRC_DIR="${BH_SRC}")
+target_compile_options(bh_shader_constants_test PRIVATE -Wall -Wextra)
 
 # 화질 단계 시험 (Windows 판 scene/quality.*, 로그는 시험용으로 바꿔 끼움)
 add_executable(bh_quality_test ../tests/quality_test.cpp ${BH_SRC}/scene/quality.cpp)

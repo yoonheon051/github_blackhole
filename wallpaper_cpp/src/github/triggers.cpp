@@ -105,7 +105,7 @@ std::string GithubTriggers::ErrorText() const {
 }
 
 void GithubTriggers::Run() {
-    // 가짜 사건 (triggers.py _demo_loop): 커밋 몇 개 → 머지 → 커밋 → 릴리스 를 계속 반복
+    // 가짜 사건: 커밋 몇 개 → 머지 → 커밋 → 릴리스 를 계속 반복
     struct DemoStep {
         double wait;
         const char* kind;
@@ -314,7 +314,7 @@ std::vector<std::pair<std::string, int>> GithubTriggers::Changes(RepoSeen& r, st
 }
 
 void GithubTriggers::WatchPoll() {
-    // 최근 푸시한 저장소들의 pushed_at 을 보고, 바뀐 저장소만 자세히 봄 (triggers.py RepoWatcher.poll)
+    // 최근 푸시한 저장소들의 pushed_at 을 보고, 바뀐 저장소만 자세히 봄
     std::string err;
     std::vector<std::pair<std::string, int>> found;
     bool ok = true;
@@ -369,7 +369,7 @@ void GithubTriggers::Push(const std::string& kind, int n) {
 }
 
 void GithubTriggers::SaveState() {
-    // Python 판(triggers.py _save_state)과 같은 모양. 한 번에 바꿔 끼워서 읽는 쪽이 쓰다 만 파일을 보지 않게
+    // 한 번에 바꿔 끼워서 읽는 쪽이 쓰다 만 파일을 보지 않게
     const std::wstring path = StateFilePath();
     if (path.empty()) return;
     std::string js;

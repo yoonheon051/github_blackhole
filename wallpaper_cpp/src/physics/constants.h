@@ -1,6 +1,6 @@
 #pragma once
-// render.py·triggers.py 위쪽 설정값과 같아야 함 (프로필 GIF 와 같은 모습 유지).
-// 셰이더(gfx/shaders/hole.hlsl, gles/shaders/hole.frag)에 적힌 같은 이름의 값까지 tests/check_parity.py 가 CI 에서 확인함
+// 블랙홀 모양과 깃허브 값 설정 (Windows·리눅스·프로필이 같이 씀).
+// 셰이더(gfx/shaders/hole.hlsl, gles/shaders/hole.frag)에 적힌 같은 이름의 값은 tests/shader_constants_test.cpp 가 CI 에서 확인함
 #include <cmath>
 
 namespace bh::phys {
@@ -27,7 +27,7 @@ constexpr double COOL_DIM = 0.5;
 // 원반 무늬 표 크기
 constexpr int TEX_R = 256, TEX_P = 1024, TEX_LEVELS = 5;
 
-// triggers.py
+// 깃허브 값
 constexpr int CONTRIB_DAYS = 7;          // contribution 을 셀 기간 (일)
 constexpr int CONTRIB_FULL = 70;         // 이 수에 닿으면 최대 크기
 constexpr double MIN_SCALE = 0.55, MAX_SCALE = 1.0;

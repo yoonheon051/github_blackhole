@@ -4,7 +4,7 @@
 # - 색: 최근 7일 동안 내가 contribution 을 남긴 저장소의 주 언어, 크기: 최근 7일 contribution 수
 # - 저장소 Settings → Secrets 에 BLACKHOLE_TOKEN(PAT)을 넣으면 비공개 저장소·contribution 까지 반영.
 #   없으면 기본 토큰으로 공개 정보만 봄
-# - GIF 프레임은 C++ 판(GLES, 리눅스 배경화면과 같은 셰이더)으로 그림. 빌드나 그리기가 실패하면 그 회차는 올리지 않음
+# - 깃허브 조회와 GIF 프레임은 C++ 프로그램(blackhole_profile_frames, 리눅스 배경화면과 같은 셰이더)이 하고, make_profile.py 는 GIF·WebP 로 묶기만 함. 빌드나 그리기가 실패하면 그 회차는 올리지 않음
 #   (output 브랜치의 지난번 그림이 그대로 남음)
 name: profile blackhole
 
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["render.py", "triggers.py", "tools/make_profile.py", "requirements.txt", ".github/workflows/profile.yml",
+    paths: ["tools/make_profile.py", "requirements.txt", ".github/workflows/profile.yml",
             "wallpaper_cpp/src/**", "wallpaper_cpp/linux/**"]
 
 permissions:

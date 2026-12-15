@@ -52,7 +52,7 @@ void Gradient(const std::vector<T>& f, int n, std::vector<T>& gy, std::vector<T>
     }
 }
 
-// 주기 경계 가우시안 흐림 (render.py 의 FFT 흐림과 같은 것: 표준편차 sig 픽셀)
+// 주기 경계 가우시안 흐림 (표준편차 sig 픽셀)
 std::vector<double> GaussianBlurWrap(const std::vector<double>& src, int n, double sig) {
     const int rad = static_cast<int>(std::ceil(sig * 4));
     std::vector<double> k(2 * rad + 1);
@@ -86,7 +86,7 @@ std::vector<double> GaussianBlurWrap(const std::vector<double>& src, int n, doub
     return out;
 }
 
-// 자전하는 블랙홀(커 블랙홀)의 그림자 모양을 흉내 내는 좌표 비틀기 (render.py _kerr_warp)
+// 자전하는 블랙홀(커 블랙홀)의 그림자 모양을 흉내 내는 좌표 비틀기
 void KerrWarp(double X, double Y, double a, bool flatten, double& ox, double& oy) {
     const double bPro = (6 * std::cos(std::acos(-a) / 3) - a) / 2;   // 같은 방향 빛 (왼쪽 끝)
     const double bRet = (6 * std::cos(std::acos(a) / 3) + a) / 2;    // 반대 방향 빛 (오른쪽 끝)
@@ -154,10 +154,10 @@ PhotonTable ComputePhotonTable() {
 
 std::vector<float> ComputeDiskTexture(int layer) {
     // 반지름 방향으론 가늘고 원 둘레 방향으론 길게 늘어난 결. 멀리서 납작하게 보이는 곳에서 계단이 생기지 않게
-    // 흐리게 한 단계들도 같이 만듦 (render.py _disk_textures)
-    // 흰 노이즈를 거른 결과는 Python(numpy 난수)이 만든 낮은 주파수 성분을 그대로 씀 → 무늬가 Python 판과 같음
+    // 흐리게 한 단계들도 같이 만듦
+    // 흰 노이즈를 거른 결과는 미리 뽑아 둔 낮은 주파수 성분(disk_noise_data.h, 고정 데이터)으로 다시 만듦
     const int R = TEX_R, P = TEX_P, N = R * P;
-    static_assert(TEX_R == 256 && TEX_P == 1024, "disk_noise_data.h 를 gen_disk_noise.py 로 다시 만들 것");
+    static_assert(TEX_R == 256 && TEX_P == 1024, "disk_noise_data.h 는 256×1024 무늬 기준 (크기를 바꾸면 무늬 데이터를 새로 만들어야 함)");
     auto field = [&](int which) {
         std::vector<cd> a(N);
         const float* s = &noise::kSpectrum[static_cast<size_t>(layer * 2 + which) * noise::NR * noise::NC * 2];
@@ -226,7 +226,6 @@ double KerrIsco(double a) {
 
 HoleGeometry BakeGeometry(int size, double scale, double spin, const std::atomic<bool>* cancel, bool fullLens) {
     // 화면의 각 픽셀에서 빛을 거꾸로 쏘아 블랙홀 옆을 휘어 가는 길을 따라가고, 그 빛이 강착원반의 어디에 닿는지 계산
-    // (render.py BlackHoleRenderer._build 를 그대로 옮김)
     const int n = size;
     const size_t N = static_cast<size_t>(n) * n;
     const double c = (n - 1) / 2.0;
@@ -379,7 +378,7 @@ HoleGeometry BakeGeometry(int size, double scale, double spin, const std::atomic
         const double halo = bSh[i] > B_CRIT ? 0.6 * hq * hq : 0.0;
         const double sh = std::max(core, halo);
         const double gl = (GLOW * std::max(blur[i], 0.0) + photon) * frameEdge[i];
-        const bool keep = g.dAmp[i] > 0 || sh > 0.002 || gl > 0.002;   // render.py 의 act 픽셀만
+        const bool keep = g.dAmp[i] > 0 || sh > 0.002 || gl > 0.002;   // 그릴 게 있는 픽셀만
         g.shadow[i] = keep ? static_cast<float>(sh) : 0.0f;
         g.glow[i] = keep ? static_cast<float>(gl) : 0.0f;
     }

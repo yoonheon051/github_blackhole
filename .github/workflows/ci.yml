@@ -1,5 +1,5 @@
-# 바뀐 코드가 빌드되고, C++ 판이 Python 판(render.py·effects.py·triggers.py)과 같은 값을 내는지 확인
-# - linux  : 리눅스 C++ 빌드(경고도 실패), Python 판과 수치 비교, 짧은 영상·정지 그림
+# 바뀐 코드가 빌드되고 도는지 확인
+# - linux  : 리눅스 C++ 빌드(경고도 실패), 셰이더 설정값 시험, 화질 단계 시험, 깃허브 조회, 짧은 영상·정지 그림·프로필 이미지
 # - windows: blackhole.exe 빌드 (릴리스에 올리지 않음. 올리기는 wallpaper_exe.yml)
 name: ci
 
@@ -38,8 +38,18 @@ jobs:
           cmake -S wallpaper_cpp/linux -B build_linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-Werror
           cmake --build build_linux
 
-      - name: Python 판과 수치 비교
-        run: python wallpaper_cpp/tests/check_parity.py build_linux/bh_parity_dump
+      - name: 셰이더 설정값이 constants.h 와 같은지
+        run: build_linux/bh_shader_constants_test
+
+      # 프로필 이미지용 깃허브 조회 (실제 GraphQL. 저장소 주인의 공개 정보, 기본 토큰)
+      - name: 깃허브 조회 (blackhole_profile_frames --fetch-github)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p fetch
+          build_linux/blackhole_profile_frames --fetch-github fetch --login "${{ github.repository_owner }}"
+          cat fetch/status.json
+          test -s fetch/calendar.txt && test -s fetch/lang.txt
 
       - name: 화질 단계 시험 (느리면 낮추고 다시 올림)
         run: build_linux/bh_quality_test
@@ -70,7 +80,7 @@ jobs:
             out/*.webp
 
       - name: Python 문법 확인
-        run: python -m py_compile render.py effects.py triggers.py tools/make_profile.py tools/make_previews.py tools/make_event_previews.py
+        run: python -m py_compile tools/make_profile.py
 
   windows:
     runs-on: windows-latest

@@ -21,7 +21,7 @@ cbuffer HoleCB : register(b0) {
 };
 
 // 우주 배경 위 '블랙홀 주변 은은한 빛' (C++ 의 BackgroundConstants 와 같아야 함)
-// 언어 색이 바뀌어도 배경 그림을 다시 만들지 않게, 빛은 여기서 계산해서 더함 (render.py make_space_background 의 glow)
+// 언어 색이 바뀌어도 배경 그림을 다시 만들지 않게, 빛은 여기서 계산해서 더함
 cbuffer BackgroundCB : register(b1) {
     float4 gTint;         // 빛 색 rgb (팔레트를 섞은 한 가지 색)
     uint   gSpotCount;    // 블랙홀 수

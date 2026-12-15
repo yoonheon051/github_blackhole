@@ -27,7 +27,7 @@ public:
         if (Match("true")) { v.type = Value::Type::Bool; v.b = true; return true; }
         if (Match("false")) { v.type = Value::Type::Bool; v.b = false; return true; }
         if (Match("null")) { v.type = Value::Type::Null; return true; }
-        if (Match("NaN")) { v.type = Value::Type::Number; v.num = 0; return true; }   // Python json 이 쓸 수 있음
+        if (Match("NaN")) { v.type = Value::Type::Number; v.num = 0; return true; }   // 다른 도구가 쓸 수 있음
         char* end = nullptr;
         v.num = std::strtod(s_.c_str() + i_, &end);
         if (end == s_.c_str() + i_) return false;

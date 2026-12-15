@@ -147,7 +147,7 @@ bool GithubClient::EnsureSession(std::string& err) {
             err = WinErr("WinHTTP 열기");
             return false;
         }
-        WinHttpSetTimeouts(session_, 10000, 10000, 30000, 30000);   // triggers.py 와 같은 30초
+        WinHttpSetTimeouts(session_, 10000, 10000, 30000, 30000);   // 응답은 30초까지 기다림
     }
     connect_ = WinHttpConnect(session_, L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
     if (!connect_) {
