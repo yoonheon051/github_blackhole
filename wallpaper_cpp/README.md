@@ -8,7 +8,7 @@
 > 사건 효과(커밋 빛 유입·PR·릴리스 플레어·오늘의 빛)도 그린다. 깃허브 로그인은 gh CLI 의 것을 씀.
 > 블랙홀 모양·사건 효과·깃허브 확인은 예전 Python 판을 옮긴 것이고, Python 판을 지우기 전에 같은 모습·같은 값인지 비교해 확인했다
 > (검은 배경 블랙홀 PSNR 57dB·평균 차이 0.1/255, 사건 효과 45~52dB, 깃허브 값 모두 같음). 지금 저장소의 코드는 C++ 뿐이다
-> (프로필 GIF·WebP 를 묶는 `tools/make_profile.py` 만 Python).
+> (프로필 GIF·WebP 인코딩도 C++ `blackhole_profile` 이 함).
 
 ## 빌드
 
@@ -197,7 +197,7 @@ exe 는 `wallpaper_cpp\bin\blackhole.exe`(릴리스에서 받았거나 빌드 �
 
 `src/gles/` 는 D3D11 렌더러와 HLSL 셰이더를 GLES 3.0 / GLSL ES 3.00 으로 옮긴 것. 물리(`src/physics`)·장면(`src/scene`)은 그대로 씀.
 `linux/` 가 이 렌더러를 EGL(화면 없이)로 돌림
-(`blackhole_linux`: GNOME 정지 배경·Hanabi 영상, `blackhole_profile_frames`: 프로필 이미지의 깃허브 조회(`--fetch-github`)와 프레임(`tools/make_profile.py`가 씀), `blackhole_gles_snapshot`: 셰이더 확인용 스냅숏).
+(`blackhole_linux`: GNOME 정지 배경·Hanabi 영상, `blackhole_profile`: 프로필 이미지 (깃허브 조회, 그리기, GIF·WebP 인코딩. `linux/src/anim_encode.*`), `blackhole_gles_snapshot`: 셰이더 확인용 스냅숏).
 
 - `gles_renderer.*`: 배경 → 블랙홀 → 효과 빛 점을 매 프레임 그림판 전체에 그림. GL 은 왼쪽 아래가 원점이라 셰이더가 `uCanvasH` 로 뒤집어서 D3D 판과 같은 좌표로 계산
 - `live_scene.*`: `main.cpp` 렌더 루프의 플랫폼과 무관한 부분 (상태 → HoleController → 다시 굽기(워커 스레드) → 효과 → 그리기). 첫 그림도 워커에서 굽고(GL 스레드는 기다리지 않음), 굽기는 취소할 수 있음. 마지막으로 구운 그림 한 장과 원반 무늬는 프로세스에 남겨 두어 같은 크기 장면을 다시 만들 때 굽지 않음
@@ -206,7 +206,7 @@ exe 는 `wallpaper_cpp\bin\blackhole.exe`(릴리스에서 받았거나 빌드 �
 리눅스 빌드와 시험 (Mesa llvmpipe, 우분투 24.04. CI 도 같은 것을 돌림):
 
 ```bash
-sudo apt install cmake ninja-build g++ libegl-dev libgles-dev libegl-mesa0 libcurl4-openssl-dev zlib1g-dev
+sudo apt install cmake ninja-build g++ libegl-dev libgles-dev libegl-mesa0 libcurl4-openssl-dev zlib1g-dev libwebp-dev
 cmake -S wallpaper_cpp/linux -B build_linux -G Ninja && cmake --build build_linux
 build_linux/bh_shader_constants_test     # 셰이더에 적힌 설정값 = constants.h
 build_linux/bh_quality_test              # 화질 단계 (느리면 낮추고 다시 올림)
@@ -250,7 +250,7 @@ src/
    ├─ effects.*                사건 효과 → 빛 점 목록
    ├─ galaxy_band.*            은하수 띠: 잔디 → 멈춰 있는 띠 그림, 사건 → 띠 빛 점 (Windows 배경화면, 프로필 GIF 은하수 판)
    └─ quality.*                품질 단계
-linux/                         리눅스 빌드 (blackhole_linux: GNOME 배경화면, blackhole_profile_frames: 프로필 이미지, GLES 스냅숏 도구)
+linux/                         리눅스 빌드 (blackhole_linux: GNOME 배경화면, blackhole_profile: 프로필 GIF·WebP, GLES 스냅숏 도구)
 tests/shader_constants_test.cpp 셰이더(HLSL·GLSL)에 적힌 설정값이 constants.h 와 같은지. CI 가 돌림
 tests/quality_test.cpp         화질 단계. CI 가 돌림
 tools/set_startup.ps1          Windows 시작 프로그램 등록

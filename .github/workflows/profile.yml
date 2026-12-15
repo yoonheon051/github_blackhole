@@ -4,8 +4,8 @@
 # - 색: 최근 7일 동안 내가 contribution 을 남긴 저장소의 주 언어, 크기: 최근 7일 contribution 수
 # - 저장소 Settings → Secrets 에 BLACKHOLE_TOKEN(PAT)을 넣으면 비공개 저장소·contribution 까지 반영.
 #   없으면 기본 토큰으로 공개 정보만 봄
-# - 깃허브 조회와 GIF 프레임은 C++ 프로그램(blackhole_profile_frames, 리눅스 배경화면과 같은 셰이더)이 하고, make_profile.py 는 GIF·WebP 로 묶기만 함. 빌드나 그리기가 실패하면 그 회차는 올리지 않음
-#   (output 브랜치의 지난번 그림이 그대로 남음)
+# - 깃허브 조회·그리기·GIF/WebP 인코딩 모두 C++ 프로그램 blackhole_profile (리눅스 배경화면과 같은 셰이더).
+#   빌드·조회·그리기가 하나라도 실패하면 그 회차는 올리지 않음 (output 브랜치의 지난번 그림이 그대로 남음)
 name: profile blackhole
 
 on:
@@ -14,8 +14,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["tools/make_profile.py", "requirements.txt", ".github/workflows/profile.yml",
-            "wallpaper_cpp/src/**", "wallpaper_cpp/linux/**"]
+    paths: [".github/workflows/profile.yml", "wallpaper_cpp/src/**", "wallpaper_cpp/linux/**"]
 
 permissions:
   contents: write
@@ -30,20 +29,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-
-      - run: pip install -r requirements.txt
-
-      # GIF 프레임을 그릴 C++ 판. GPU 가 없어도 Mesa llvmpipe 로 돎
-      - name: C++ 프레임 프로그램 빌드
+      # GPU 가 없어도 Mesa llvmpipe 로 돎
+      - name: C++ 프로필 프로그램 빌드
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq cmake ninja-build g++ libegl-dev libgles-dev libegl-mesa0 \
-            libcurl4-openssl-dev zlib1g-dev
+            libcurl4-openssl-dev zlib1g-dev libwebp-dev
           cmake -S wallpaper_cpp/linux -B build_linux -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build_linux --target blackhole_profile_frames
+          cmake --build build_linux --target blackhole_profile
 
       - name: GIF 만들기
         env:
@@ -51,9 +44,9 @@ jobs:
           HAS_PAT: ${{ secrets.BLACKHOLE_TOKEN != '' }}
         run: |
           if [ "$HAS_PAT" = "true" ]; then
-            python tools/make_profile.py --out dist/blackhole.gif --galaxy-out dist/blackhole_galaxy.gif   # 본인 기준 (비공개 포함)
+            build_linux/blackhole_profile --out dist/blackhole.gif --galaxy-out dist/blackhole_galaxy.gif   # 본인 기준 (비공개 포함)
           else
-            python tools/make_profile.py --login "${{ github.repository_owner }}" --out dist/blackhole.gif \
+            build_linux/blackhole_profile --login "${{ github.repository_owner }}" --out dist/blackhole.gif \
               --galaxy-out dist/blackhole_galaxy.gif
           fi
 

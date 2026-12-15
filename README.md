@@ -241,22 +241,27 @@ GitHub Actions가 6시간마다 블랙홀 GIF를 두 가지 판으로 새로 만
    - classic PAT: `repo`, `read:user` 권한
    - 없으면 기본 토큰으로 공개 저장소·공개 contribution만 본다.
 
-로컬에서 미리 보기 (리눅스. 프레임은 C++ 판 `blackhole_profile_frames`가 그리므로 먼저 빌드한다. 준비물은 [6.1](#61-리눅스-우분투-2404-gnome)과 같다):
+로컬에서 미리 보기 (리눅스. 깃허브 조회·그리기·GIF/WebP 저장을 C++ 프로그램 `blackhole_profile` 하나가 한다. 준비물은 [6.1](#61-리눅스-우분투-2404-gnome)에 `libwebp-dev`를 더한 것):
 
 ```bash
-cmake -S wallpaper_cpp/linux -B build_linux -G Ninja && cmake --build build_linux --target blackhole_profile_frames
-python3 tools/make_profile.py --lang Python:3,Kotlin:2 --contrib 40 --out dist/blackhole.gif
-python3 tools/make_profile.py --out dist/blackhole.gif --galaxy-out dist/blackhole_galaxy.gif   # 두 판을 한 번에
+sudo apt install libwebp-dev
+cmake -S wallpaper_cpp/linux -B build_linux -G Ninja && cmake --build build_linux --target blackhole_profile
+build_linux/blackhole_profile --lang Python:3,Kotlin:2 --contrib 40 --out dist/blackhole.gif
+build_linux/blackhole_profile --out dist/blackhole.gif --galaxy-out dist/blackhole_galaxy.gif   # 두 판을 한 번에 (gh 로그인 필요)
 ```
 
-C++ 판은 환경 변수 `BLACKHOLE_PROFILE_FRAMES`, `build_linux/`, `PATH` 순서로 찾는다. 찾지 못하거나 그리다 실패하면 아무 파일도 쓰지 않고 실패로 끝난다.
+조회·그리기·인코딩 중 하나라도 실패하면 아무 파일도 쓰지 않고 실패(코드 1)로 끝난다. Actions 는 이때 올리지 않으므로 지난번 그림이 남는다.
 
 | 옵션 | 기본값 | 설명 |
 | --- | --- | --- |
 | `--login <아이디>` | - | 이 사용자의 공개 정보로 계산. 없으면 `gh` 로그인한 본인 |
 | `--lang`, `--contrib` | - | 깃허브 조회 대신 값을 직접 지정. 언어는 `Kotlin` 또는 `Python:3,Kotlin:2`처럼 비중과 함께 |
-| `--width`, `--height` | 840, 300 | GIF 크기 |
+| `--out`, `--galaxy-out` | `dist/blackhole.gif`, - | 블랙홀만 / 은하수 띠 판 GIF 경로. 같은 이름의 `.webp`도 저장 |
+| `--width`, `--height` | 840, 300 | GIF 크기 (WebP 는 `--webp-scale` 배) |
 | `--fps`, `--seconds` | 12, 5 | 프레임 수, 반복 길이 |
+| `--band-height` | 84 | 은하수 띠 높이 (GIF 기준 px) |
+| `--no-einstein` | - | 은하수 판에서 아인슈타인 고리 끄기 (띠가 블랙홀을 비켜 지나감) |
+| `--webp-scale` | 2 | 2: 2배로 그려 WebP 는 그대로, GIF 는 반으로 줄임. 1: 둘 다 같은 크기 |
 
 GIF 옆에 `status.json`(언어별 비중, 7일 contribution, 크기, 스트릭, 쉰 시간, 오늘 contribution, 갱신 시각)도 같이 올라간다. 리눅스 배경화면이 `gh` 없이 돌 때 이 값을 쓴다.
 
@@ -265,12 +270,10 @@ GIF 옆에 `status.json`(언어별 비중, 7일 contribution, 크기, 스트릭,
 | 파일 | 역할 |
 | --- | --- |
 | `wallpaper_cpp/` | Windows 움직이는 배경화면 (C++ / Direct3D 11). 자세한 내용은 [wallpaper_cpp/README.md](wallpaper_cpp/README.md) |
-| `wallpaper_cpp/linux/` | 리눅스(GNOME) 배경화면 `blackhole_linux`(정지 배경 또는 Hanabi용 반복 영상)와 프로필 프레임 프로그램 `blackhole_profile_frames` (C++ / OpenGL ES) |
-| `tools/make_profile.py` | 프로필용 움직이는 GIF·WebP와 `status.json` 생성. 깃허브 조회와 그리기는 C++ `blackhole_profile_frames`가 하고, 이 스크립트는 GIF·WebP로 묶기만 한다 |
-| `.github/workflows/profile.yml` | 6시간마다 프로필 GIF를 다시 만들어 `output` 브랜치에 올림. GIF 프레임용 C++ 판을 먼저 빌드함 (빌드가 실패하면 그 회차는 올리지 않음) |
+| `wallpaper_cpp/linux/` | 리눅스(GNOME) 배경화면 `blackhole_linux`(정지 배경 또는 Hanabi용 반복 영상)와 프로필 이미지 프로그램 `blackhole_profile` (깃허브 조회 + 그리기 + GIF·WebP·`status.json` 저장, C++ / OpenGL ES) |
+| `.github/workflows/profile.yml` | 6시간마다 `blackhole_profile`을 빌드해 프로필 GIF·WebP를 다시 만들고 `output` 브랜치에 올림 (빌드나 조회가 실패하면 그 회차는 올리지 않음) |
 | `.github/workflows/wallpaper_exe.yml` | `wallpaper_cpp/`가 바뀌면 `blackhole.exe`를 빌드해 [`wallpaper` 릴리스](../../releases/tag/wallpaper)에 올림 |
 | `.github/workflows/ci.yml` | PR마다 리눅스·Windows 빌드, 셰이더 설정값 시험, 화질 단계 시험, 깃허브 조회, 스냅숏·짧은 영상·프로필 이미지 |
-| `requirements.txt` | `make_profile.py`가 쓰는 패키지 (numpy, Pillow) |
 | `docs/` | README 이미지 |
 
 ## 6. 설치와 실행

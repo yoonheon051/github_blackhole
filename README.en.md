@@ -79,7 +79,7 @@ That's it.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Size | 0.55 | 0.60 | 0.67 | 0.74 | 0.82 | 0.90 | 1.00 |
 
-**Rendering.** Modeled on NASA's black hole visualization. The Windows wallpaper, the Linux wallpaper and the profile images are all drawn in C++ (`wallpaper_cpp/`); the only Python left is `tools/make_profile.py`, which packs the profile frames into GIF/WebP. Light paths are traced once at startup and baked into tables, so each frame only rotates the disk texture and draws the moving effects.
+**Rendering.** Modeled on NASA's black hole visualization. The Windows wallpaper, the Linux wallpaper and the profile images are all drawn in C++ (`wallpaper_cpp/`); there is no Python left (the profile program also writes the GIF/WebP itself). Light paths are traced once at startup and baked into tables, so each frame only rotates the disk texture and draws the moving effects.
 
 ### The physics: what's computed and what isn't
 
@@ -181,23 +181,24 @@ The old Python version (`blackhole_linux.py`) has been removed. The C++ build us
 
 ## Local preview
 
-The GitHub lookup and the frames are done by the C++ `blackhole_profile_frames`, so build it first (same packages as above). It is looked up via `$BLACKHOLE_PROFILE_FRAMES`, then in `build_linux/`, then on `PATH`; if it's missing or fails, nothing is written.
+The C++ program `blackhole_profile` does the GitHub lookup, the drawing and the GIF/WebP encoding. Build it with the packages above plus `libwebp-dev`. If any step fails, nothing is written and it exits with code 1.
 
 ```bash
-pip install numpy pillow
-cmake -S wallpaper_cpp/linux -B build_linux -G Ninja && cmake --build build_linux --target blackhole_profile_frames
-python tools/make_profile.py --lang Python:3,Kotlin:2 --contrib 40 --out dist/blackhole.gif
-python tools/make_profile.py --login <you> --out dist/blackhole.gif   # real data, needs gh CLI
-python tools/make_profile.py --out dist/blackhole.gif --galaxy-out dist/blackhole_galaxy.gif   # both versions
+sudo apt install libwebp-dev
+cmake -S wallpaper_cpp/linux -B build_linux -G Ninja && cmake --build build_linux --target blackhole_profile
+build_linux/blackhole_profile --lang Python:3,Kotlin:2 --contrib 40 --out dist/blackhole.gif
+build_linux/blackhole_profile --login <you> --out dist/blackhole.gif   # real data, needs gh CLI
+build_linux/blackhole_profile --out dist/blackhole.gif --galaxy-out dist/blackhole_galaxy.gif   # both versions
 ```
+
+Other options: `--width 840 --height 300` (GIF size), `--fps 12 --seconds 5`, `--band-height 84`, `--no-einstein`, `--webp-scale 2` (the WebP is drawn at 2x, the GIF is downscaled).
 
 ## Files
 
 | File | Role |
 | --- | --- |
 | `wallpaper_cpp/` | Windows live wallpaper (C++ / Direct3D 11) |
-| `wallpaper_cpp/linux/` | Linux (GNOME) wallpaper `blackhole_linux` (still or a looping video for Hanabi) and the profile program `blackhole_profile_frames` (GitHub lookup + frames, C++ / OpenGL ES) |
-| `tools/make_profile.py` | Runs `blackhole_profile_frames` and packs its frames into the profile GIF/WebP, plus `status.json` |
+| `wallpaper_cpp/linux/` | Linux (GNOME) wallpaper `blackhole_linux` (still or a looping video for Hanabi) and the profile program `blackhole_profile` (GitHub lookup + frames + GIF/WebP/`status.json`, C++ / OpenGL ES) |
 | `.github/workflows/profile.yml` | Regenerates everything every 6 hours into the `output` branch |
 | `.github/workflows/wallpaper_exe.yml` | Builds `blackhole.exe` into the `wallpaper` release |
 
