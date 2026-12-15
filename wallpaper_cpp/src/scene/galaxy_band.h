@@ -3,10 +3,9 @@
 //   - 하루 = 별 하나. 0 이면 어두운 먼지, 1~4단계(깃허브 잔디와 같은 4분위)면 희미한 별 → 밝은 별 → 성단
 //   - 활동이 많은 주 뒤에는 언어 색 성운, 스트릭으로 이어진 날들은 별자리 선, 오래 쉬면 별이 식어 붉고 어두워짐
 //   - 사건: 커밋 = 오늘 별로 떨어지는 유성우, PR 머지 = 초신성 + 성운, 릴리스 = 띠를 가로지르는 혜성, 새 저장소 = 행성
-//   - 스트릭 7일 이상이면 오늘 별 둘레를 위성이 돎
 //
 // 가볍게: 멈춰 있는 부분(별·성운·별자리)은 깃허브 값이 바뀔 때만(많아야 15분에 한 번) CPU 로 한 번 그려서
-// 배경 텍스처 옆에 올려 두고, 셰이더가 배경과 같이 읽음 (매 프레임 비용 0). 움직이는 부분(사건·위성)만 빛 점으로 GPU 가 더함.
+// 배경 텍스처 옆에 올려 두고, 셰이더가 배경과 같이 읽음 (매 프레임 비용 0). 움직이는 부분(사건)만 빛 점으로 GPU 가 더함.
 #include <cstdint>
 #include <random>
 #include <string>
@@ -70,11 +69,9 @@ void StampBand(const BandLayout& b, const uint32_t* src, int cw, int ch, uint32_
 constexpr float kBandFxAbove = 1.0f;
 class BandEffects {
 public:
-    enum class Pace { None, Slow, Fast };   // Slow: 위성·자리 잡은 행성뿐 (초당 10번만 다시 그려도 됨)
+    enum class Pace { None, Slow, Fast };   // Slow: 자리 잡은 행성뿐 (초당 10번만 다시 그려도 됨)
 
     void Trigger(const std::string& kind, int n, double now);
-    void SetSatellite(bool on) { satellite_ = on; }
-    void SetSatellitePeriod(double seconds) { satPeriod_ = seconds > 0 ? seconds : 10.0; }   // 프로필 GIF: 한 바퀴 = 반복 길이
     void Clear() { items_.clear(); }
     Pace Activity(double now);   // 끝난 효과는 여기서 지움
 
@@ -89,8 +86,6 @@ private:
         float p0, p1, p2;   // 효과마다 다른 무작위 값 (0~1)
     };
     std::vector<Item> items_;
-    bool satellite_ = false;
-    double satPeriod_ = 10.0;
     std::mt19937 rng_{std::random_device{}()};
 };
 

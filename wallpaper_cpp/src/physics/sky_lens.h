@@ -13,7 +13,7 @@ public:
 
     // b 로 보이는 빛의 원래 하늘 자리 비율 (b − D·α) / b. 빨려 들어가는 빛이면 false
     bool SourceRatio(double b, double& k) const;
-    // 원래 하늘 β 자리의 빛이 보이는 b 중 밝은 쪽 (고리 바깥, 같은 방향). 움직이는 빛(유성·위성)을 옮길 때
+    // 원래 하늘 β 자리의 빛이 보이는 b 중 밝은 쪽 (고리 바깥, 같은 방향). 움직이는 빛(유성·혜성)을 옮길 때
     double ImageB(double beta) const;
     // 셰이더용 표: u = B_CRIT / b 를 0~1 에 n 칸 고르게 → D·α(b) / b  (1 − 값 = SourceRatio)
     std::vector<float> FactorTable(int n) const;

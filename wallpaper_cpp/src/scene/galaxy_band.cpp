@@ -407,13 +407,12 @@ void PaintMilky(const BandLook& look, int w, int h, Canvas& cv) {
             }
         }
     }
-    // 6) 오늘 별: 둘레에 옅은 고리 (스트릭 7일 이상이면 위성 궤도도). 크기는 얇은 띠와 같게
+    // 6) 오늘 별: 둘레에 옅은 고리. 크기는 얇은 띠와 같게
     float tu = 1, tv = 0.5f;
     BandTodayPos(look, tu, tv);
     const float r0 = 80 * s;
     cv.Dot(tu * w, tv * h, 2.0f * s, 0.25f * dim, {1.0f, 0.92f, 0.75f});
     cv.Ellipse(tu * w, tv * h, 0.10f * r0, 0.10f * r0, 0.30f * dim, {1.0f, 0.90f, 0.70f});
-    if (look.streak >= 7) cv.Ellipse(tu * w, tv * h, 0.20f * r0, 0.12f * r0, 0.10f * dim, {0.70f, 0.85f, 1.0f});
 }
 }  // namespace
 
@@ -527,12 +526,11 @@ void PaintBand(const BandLook& look, int w, int h, uint32_t* out, size_t pitch) 
                 }
             }
         }
-        // 5) 오늘 별: 둘레에 옅은 고리 (스트릭 7일 이상이면 위성 궤도도)
+        // 5) 오늘 별: 둘레에 옅은 고리
         float tu = 1, tv = 0.5f;
         BandTodayPos(look, tu, tv);
         cv.Dot(tu * w, tv * h, 2.0f * s, 0.25f * dim, {1.0f, 0.92f, 0.75f});
         cv.Ellipse(tu * w, tv * h, 0.10f * h, 0.10f * h, 0.30f * dim, {1.0f, 0.90f, 0.70f});
-        if (look.streak >= 7) cv.Ellipse(tu * w, tv * h, 0.20f * h, 0.12f * h, 0.10f * dim, {0.70f, 0.85f, 1.0f});
     }
     cv.Store(out, pitch);
 }
@@ -558,7 +556,7 @@ void BandEffects::Trigger(const std::string& kind, int n, double now) {
 
 BandEffects::Pace BandEffects::Activity(double now) {
     std::erase_if(items_, [&](const Item& it) { return now > it.start + it.dur; });
-    Pace p = satellite_ ? Pace::Slow : Pace::None;
+    Pace p = Pace::None;
     for (const auto& it : items_) {
         if (it.kind != Kind::Planet || now - it.start < 3.5) return Pace::Fast;
         p = Pace::Slow;
@@ -653,14 +651,6 @@ void BandEffects::Build(double now, float aspect, float tx, float ty, const Pale
             }
             break;
         }
-        }
-    }
-    if (satellite_) {   // 스트릭이 길면 오늘 별 둘레를 도는 위성 (기본 10초에 한 바퀴)
-        const float a = 2 * kPi * static_cast<float>(std::fmod(now / satPeriod_, 1.0));
-        for (int k = 0; k < 5; ++k) {
-            const float b = a - k * 0.1f;
-            splat(tx + 0.2f * std::cos(b), ty + 0.12f * std::sin(b), k ? 0.014f : 0.018f, k ? 0.5f * (1 - k / 5.0f) : 0.95f,
-                  ice);
         }
     }
 }
