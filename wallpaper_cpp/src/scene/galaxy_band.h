@@ -43,7 +43,7 @@ struct BandLook {
     int streak = 0;
     int heatStep = 20;           // 열기 0~1 을 20칸으로 (쉰 시간은 계속 늘어서 그대로 비교하면 늘 다름)
     LangShares langs;
-    bool milky = false;          // 실제 은하수 모양 (밝은 중심부·흩뿌린 별·가운데 암흑대). 비스듬한 띠에 씀
+    bool milky = false;          // 실제 은하수 모양 (밝은 중심부·성운·흩뿌린 별). 비스듬한 띠에 씀
     bool operator==(const BandLook&) const = default;
 };
 BandLook MakeBandLook(const GithubState& s, bool milky = false);

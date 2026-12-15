@@ -89,32 +89,11 @@ class Canvas {
 public:
     Canvas(int w, int h) : w_(w), h_(h), px_(static_cast<size_t>(w) * h * 3, 0.0f) {}
 
-    // 앞 층: 먼지(암흑대)에 가려지지 않는 빛 (잔디 별). 처음엔 뒤 층(은하수 빛·흐린 별)
-    void Front() {
-        if (fg_.empty()) fg_.assign(px_.size(), 0.0f);
-        cur_ = &fg_;
-    }
-    // 암흑대: 뒤 층 빛을 exp(-먼지) 만큼 가림
-    void Dust(float x, float y, float sx, float sy, float amp) {
-        if (dust_.empty()) dust_.assign(static_cast<size_t>(w_) * h_, 0.0f);
-        const int x0 = std::max(0, static_cast<int>(std::floor(x - 3 * sx)));
-        const int x1 = std::min(w_ - 1, static_cast<int>(std::ceil(x + 3 * sx)));
-        const int y0 = std::max(0, static_cast<int>(std::floor(y - 3 * sy)));
-        const int y1 = std::min(h_ - 1, static_cast<int>(std::ceil(y + 3 * sy)));
-        const float ix = 1 / (2 * sx * sx), iy = 1 / (2 * sy * sy);
-        for (int py = y0; py <= y1; ++py) {
-            const float dy = py - y;
-            for (int qx = x0; qx <= x1; ++qx) {
-                const float dx = qx - x;
-                dust_[static_cast<size_t>(py) * w_ + qx] += amp * std::exp(-dx * dx * ix - dy * dy * iy);
-            }
-        }
-    }
     void SetFade(float frac) { fadeFrac_ = frac; }
 
     void Blob(float x, float y, float sx, float sy, float amp, const Rgb& c) {
         if (amp <= 0) return;
-        std::vector<float>& buf = *cur_;
+        std::vector<float>& buf = px_;
         const int x0 = std::max(0, static_cast<int>(std::floor(x - 3 * sx)));
         const int x1 = std::min(w_ - 1, static_cast<int>(std::ceil(x + 3 * sx)));
         const int y0 = std::max(0, static_cast<int>(std::floor(y - 3 * sy)));
@@ -140,7 +119,7 @@ public:
         const int x1 = std::min(w_ - 1, static_cast<int>(std::ceil(std::max(ax, bx) + 2)));
         const int y0 = std::max(0, static_cast<int>(std::floor(std::min(ay, by) - 2)));
         const int y1 = std::min(h_ - 1, static_cast<int>(std::ceil(std::max(ay, by) + 2)));
-        std::vector<float>& buf = *cur_;
+        std::vector<float>& buf = px_;
         const float dx = bx - ax, dy = by - ay, len2 = std::max(dx * dx + dy * dy, 1e-6f);
         for (int py = y0; py <= y1; ++py) {
             for (int qx = x0; qx <= x1; ++qx) {
@@ -174,11 +153,8 @@ public:
             for (int x = 0; x < w_; ++x) {
                 const size_t i = static_cast<size_t>(y) * w_ + x;
                 const float* p = &px_[i * 3];
-                const float k = dust_.empty() ? 1.0f : std::exp(-dust_[i]);
-                const float* q = fg_.empty() ? nullptr : &fg_[i * 3];
                 auto b = [&](int ch) {
-                    const float v = p[ch] * k + (q ? q[ch] : 0.0f);
-                    return static_cast<uint32_t>(std::clamp(v * f, 0.0f, 1.0f) * 255 + 0.5f);
+                    return static_cast<uint32_t>(std::clamp(p[ch] * f, 0.0f, 1.0f) * 255 + 0.5f);
                 };
                 out[static_cast<size_t>(y) * pitch + x] = 0xFF000000u | (b(0) << 16) | (b(1) << 8) | b(2);
             }
@@ -187,8 +163,7 @@ public:
 
 private:
     int w_, h_;
-    std::vector<float> px_, fg_, dust_;
-    std::vector<float>* cur_ = &px_;
+    std::vector<float> px_;
     float fadeFrac_ = 0.22f;
 };
 
@@ -292,7 +267,7 @@ void StampBand(const BandLayout& b, const uint32_t* src, int cw, int ch, uint32_
 }
 
 namespace {
-// 실제 은하수 모양: 은은한 빛 + 흐린 별 무리(뒤 층) → 가운데 암흑대 → 잔디 별(앞 층)
+// 실제 은하수 모양: 은은한 빛 + 성운 + 흐린 별 무리 + 잔디 별
 void PaintMilky(const BandLook& look, int w, int h, Canvas& cv) {
     const Grid grid(look);
     const Palette pal = MakePalette(look.langs);
@@ -367,23 +342,7 @@ void PaintMilky(const BandLook& look, int w, int h, Canvas& cv) {
         const Rgb c = tint < 0.3f ? Rgb{0.75f, 0.82f, 1.0f} : tint < 0.6f + 0.3f * bg ? warm : Rgb{0.95f, 0.95f, 1.0f};
         cv.Dot(u * w, y, 0.55f * s, (0.07f + 0.30f * a * a) * dim, c);
     }
-    // 4) 암흑대: 가운데 줄을 따라 끊겼다 이어지는 먼지 (중심부에서 가장 짙게 갈라짐) + 흩어진 작은 먼지 구름
-    const float ph1 = 6.28f * U(rng), ph2 = 6.28f * U(rng);
-    for (float x = 0; x <= w; x += step * 0.7f) {
-        const float u = x / w, bg = bulge(u);
-        const float patch = 0.30f + 0.45f * std::sin(u * 23.0f + ph1) + 0.35f * std::sin(u * 57.0f + ph2);
-        if (patch <= 0.05f) continue;
-        const float cy = h * (0.5f + MilkyWave(u) + 0.035f * std::sin(u * 9.0f + ph2) - 0.02f);
-        cv.Dust(x, cy, step * (1.0f + U(rng)), h * (0.022f + 0.012f * bg + 0.010f * U(rng)), patch * (0.6f + 0.5f * bg));
-    }
-    for (int i = 0; i < w / 40; ++i) {
-        const float u = U(rng), g = U(rng) + U(rng) - 1.0f;
-        cv.Dust(u * w, h * (0.5f + MilkyWave(u) + g * 0.22f), h * (0.02f + 0.05f * U(rng)), h * (0.015f + 0.03f * U(rng)),
-                0.4f + 0.6f * U(rng));
-    }
-
-    // 5) 잔디 별 (앞 층: 먼지에 가려지지 않음)
-    cv.Front();
+    // 4) 잔디 별
     const Rgb starBase{0.82f, 0.88f, 1.0f}, cold{1.0f, 0.42f, 0.28f};
     for (int i = 0; i < n; ++i) {
         if (lv[i] == 0) continue;
@@ -407,7 +366,7 @@ void PaintMilky(const BandLook& look, int w, int h, Canvas& cv) {
             }
         }
     }
-    // 6) 오늘 별: 둘레에 옅은 고리. 크기는 얇은 띠와 같게
+    // 5) 오늘 별: 둘레에 옅은 고리. 크기는 얇은 띠와 같게
     float tu = 1, tv = 0.5f;
     BandTodayPos(look, tu, tv);
     const float r0 = 80 * s;
