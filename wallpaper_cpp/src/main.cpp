@@ -233,7 +233,6 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
     r.SetBandLook(look);
     if (!bands.empty()) {   // 띠의 움직이는 빛: 0초에 사건 → t 초 모습
         BandEffects bfx;
-        bfx.SetSatellite(state.streak >= 7);
         size_t pos = 0;
         while (pos < opt.snapFx.size()) {
             size_t end = opt.snapFx.find(',', pos);
@@ -620,9 +619,8 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
         for (float& c : fxTint) c *= ctrl.dim();
         lv.fx.Build(now, renderer.bakedScale(), fxTint, fxSplats, fxGlow);   // 효과가 없으면 빈 목록
         renderer.SetEffects(fxSplats, fxGlow);
-        // 은하수 띠: 사건이 있으면 매 프레임, 위성만 돌면 초당 10번, 아무것도 없으면 그리지 않음 (끝난 직후 한 번은 지움)
+        // 은하수 띠: 사건이 있으면 매 프레임, 자리 잡은 행성만 있으면 초당 10번, 아무것도 없으면 그리지 않음 (끝난 직후 한 번은 지움)
         if (!bands.empty()) {
-            lv.bandFx.SetSatellite(tier != Tier::Static && lv.state.streak >= 7);
             const BandEffects::Pace pace = lv.bandFx.Activity(now);
             const bool redraw = pace == BandEffects::Pace::Fast ||
                                 (pace == BandEffects::Pace::Slow && now - lastBandDraw >= 0.1) ||

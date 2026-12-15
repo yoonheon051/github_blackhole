@@ -408,7 +408,7 @@ void Renderer::SetBandEffects(const std::vector<std::vector<FxSplat>>& perBandIn
         }
     }
     ctx->Unmap(bandBuf_.Get(), 0);
-    // 다시 그릴 곳: 지난번 빛 점 자리(지우기) + 이번 빛 점 자리. 위성만 돌 때는 작은 사각형 하나라 가벼움
+    // 다시 그릴 곳: 지난번 빛 점 자리(지우기) + 이번 빛 점 자리. 자리 잡은 행성만 있을 때는 작은 사각형 하나라 가벼움
     const int cw = static_cast<int>(gpu_->width()), ch = static_cast<int>(gpu_->height());
     for (size_t k = 0; k < bands_.size(); ++k) {
         const RECT cur = k < perBand.size() ? SplatBounds(bands_[k], perBand[k], bandCount_[k], cw, ch) : RECT{0, 0, 0, 0};
