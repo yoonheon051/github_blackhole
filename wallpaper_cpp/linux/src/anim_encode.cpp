@@ -196,7 +196,10 @@ std::vector<uint8_t> EncodeGif(const RgbFrames& in, int fps) {
                 sample.push_back(static_cast<uint32_t>(p[0]) << 16 | static_cast<uint32_t>(p[1]) << 8 | p[2]);
             }
     }
-    const auto pal = MedianCut(std::move(sample), 256);
+    // 255색 + 투명색 하나 (둘째 장부터 앞 장과 같은 픽셀. 한 색이 길게 이어져 LZW 가 잘 줄임)
+    constexpr int kClear = 255;
+    auto pal = MedianCut(std::move(sample), kClear);
+    pal.push_back({0, 0, 0});
 
     std::vector<uint8_t> o;
     const char head[] = "GIF89a";
@@ -220,7 +223,7 @@ std::vector<uint8_t> EncodeGif(const RgbFrames& in, int fps) {
             int16_t& c = cache[key];
             if (c < 0) {
                 int best = 0, bestD = 1 << 30;
-                for (int k = 0; k < 256; ++k) {
+                for (int k = 0; k < kClear; ++k) {
                     const int dr = p[0] - pal[k][0], dg = p[1] - pal[k][1], db = p[2] - pal[k][2];
                     const int d = dr * dr + dg * dg + db * db;
                     if (d < bestD) bestD = d, best = k;
@@ -229,7 +232,7 @@ std::vector<uint8_t> EncodeGif(const RgbFrames& in, int fps) {
             }
             idx[i] = static_cast<uint8_t>(c);
         }
-        // 둘째 장부터는 앞 장과 달라진 사각형만 (나머지는 앞 장이 그대로 남음, disposal 1)
+        // 둘째 장부터는 앞 장과 달라진 사각형만, 그 안에서도 같은 픽셀은 투명 (앞 장이 그대로 남음, disposal 1)
         int x0 = 0, y0 = 0, x1 = in.w - 1, y1 = in.h - 1;
         if (!prev.empty()) {
             x0 = in.w, y0 = in.h, x1 = -1, y1 = -1;
@@ -244,11 +247,14 @@ std::vector<uint8_t> EncodeGif(const RgbFrames& in, int fps) {
         const int rw = x1 - x0 + 1, rh = y1 - y0 + 1;
         sub.resize(static_cast<size_t>(rw) * rh);
         for (int y = 0; y < rh; ++y)
-            std::copy_n(&idx[static_cast<size_t>(y + y0) * in.w + x0], rw, &sub[static_cast<size_t>(y) * rw]);
-        const uint8_t gce[] = {0x21, 0xF9, 4, 1 << 2};
+            for (int x = 0; x < rw; ++x) {
+                const size_t i = static_cast<size_t>(y + y0) * in.w + x0 + x;
+                sub[static_cast<size_t>(y) * rw + x] = !prev.empty() && idx[i] == prev[i] ? kClear : idx[i];
+            }
+        const uint8_t gce[] = {0x21, 0xF9, 4, static_cast<uint8_t>(1 << 2 | (prev.empty() ? 0 : 1))};
         o.insert(o.end(), gce, gce + 4);
         Le16(o, delay);
-        o.push_back(0);   // 투명색 없음
+        o.push_back(kClear);
         o.push_back(0);
         o.push_back(0x2C);
         Le16(o, x0);
