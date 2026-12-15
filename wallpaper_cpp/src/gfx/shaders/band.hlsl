@@ -1,6 +1,6 @@
 // 은하수 띠의 움직이는 빛 (유성·초신성·혜성·행성). 픽셀 셰이더는 fx.hlsl 의 PSMain 을 같이 씀
-// 뷰포트 = 그림판 전체. 좌표·퍼짐은 움직이는 빛 단위 (띠 자기 좌표, x: 왼쪽 끝부터, y: 띠 위 끝부터, 위쪽은 음수)
-// 띠 자기 좌표 → 그림판: 왼쪽 위 끝 + x·길이 방향 + y·두께 방향 (비스듬한 띠도 같은 식)
+// 뷰포트 = 이 띠의 모니터 (옆 모니터로 넘어가는 빛은 잘림). 좌표·퍼짐은 움직이는 빛 단위 (띠 자기 좌표, x: 왼쪽 끝부터, y: 띠 위 끝부터, 위쪽은 음수)
+// 띠 자기 좌표 → 뷰포트: 왼쪽 위 끝 + x·길이 방향 + y·두께 방향 (비스듬한 띠도 같은 식)
 struct Splat {
     float2 pos;
     float  sigma;
@@ -11,10 +11,10 @@ struct Splat {
 StructuredBuffer<Splat> gBandSplats : register(t7);
 
 cbuffer BandCB : register(b2) {
-    float2 gViewSize;   // 그림판 너비, 높이 (px)
+    float2 gViewSize;   // 뷰포트 너비, 높이 (px)
     float  gUnit;       // 움직이는 빛 단위 (px)
     float  gBandHU;     // 띠 두께 (움직이는 빛 단위)
-    float2 gOrigin;     // 띠 왼쪽 위 끝 (그림판 좌표)
+    float2 gOrigin;     // 띠 왼쪽 위 끝 (뷰포트 왼쪽 위 기준)
     float2 gAxis;       // 길이 방향 cos, sin
     uint   gFirst;      // 이 띠의 빛 점이 버퍼 몇 번째부터인지
     uint3  gBandPad;

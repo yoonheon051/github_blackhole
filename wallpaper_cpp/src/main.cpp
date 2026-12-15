@@ -19,6 +19,7 @@
 //       [--fx commit:3,merge:1] [--today N]   0초에 사건을 일으키고 t 초 뒤 효과까지 그림
 //   --snapshot a.bmp --desktop 1920x1080 [--taskbar 48] [--t 2] [--fx merge:1] [--fake-calendar]
 //       바탕화면 전체(배경 + 블랙홀 + 작업표시줄 위 은하수 띠)를 BMP 로 (띠 확인용. 달력이 없으면 가짜 잔디)
+//       [--monitors 2]   바탕화면을 가로로 같은 크기 모니터 N 개로 나눠 그림 (여러 모니터 확인용)
 //   --no-band         은하수 띠를 그리지 않음
 //   --flat-band       은하수 띠를 비스듬한 은하수 대신 작업표시줄 위 얇은 띠로
 //   --no-einstein     비스듬한 은하수를 블랙홀 바로 뒤로 옮기지 않고, 렌즈도 블랙홀 둘레에만 (아인슈타인 고리 없음)
@@ -82,6 +83,7 @@ struct Options {
     std::string snapFx;          // --fx kind:n,...
     int deskW = 0, deskH = 0;    // --desktop WxH (바탕화면 전체 스냅숏)
     int taskbar = 48;            // --taskbar
+    int monitors = 1;            // --monitors N (바탕화면 스냅숏을 가로로 나눈 모니터 수)
     bool fakeCalendar = false;   // --fake-calendar
     bool band = true;            // --no-band 이면 false
     bool diagonal = true;        // --flat-band 이면 false (작업표시줄 위 얇은 띠)
@@ -145,6 +147,7 @@ Options ParseOptions() {
             }
         }
         else if (a == L"--taskbar") o.taskbar = std::max(0, _wtoi(next()));
+        else if (a == L"--monitors") o.monitors = std::clamp(_wtoi(next()), 1, 4);
         else if (a == L"--fake-calendar") o.fakeCalendar = true;
         else if (a == L"--no-band") o.band = false;
         else if (a == L"--flat-band") o.diagonal = false;
@@ -216,9 +219,21 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
     std::vector<HoleLayout> holes{{opt.snapSize / 2, opt.snapSize / 2, opt.snapSize}};
     std::vector<BandLayout> bands;
     if (desk) {
-        holes = {{opt.deskW / 2, opt.deskH / 2, static_cast<int>(opt.deskH * kSizeRatio) / 2 * 2}};
-        if (opt.band) bands.push_back(MakeBandLayout(0, opt.deskW, opt.deskH, opt.deskH - opt.taskbar, opt.diagonal));
-        if (opt.FullLens() && !bands.empty()) BandThrough(bands[0], holes[0].cx - 0.5f, holes[0].cy - 0.5f);
+        // 가로로 같은 크기 모니터 N 개 (실제 바탕화면처럼 모니터마다 블랙홀·띠 하나, 띠는 자기 모니터 안만)
+        holes.clear();
+        const int mw = opt.deskW / opt.monitors;
+        for (int i = 0; i < opt.monitors; ++i) {
+            const int left = i * mw;
+            holes.push_back({left + mw / 2, opt.deskH / 2, static_cast<int>(opt.deskH * kSizeRatio) / 2 * 2});
+            if (!opt.band) continue;
+            bands.push_back(MakeBandLayout(left, mw, opt.deskH, opt.deskH - opt.taskbar, opt.diagonal));
+            if (opt.monitors > 1) {
+                bands.back().clipL = left;
+                bands.back().clipR = left + mw;
+                bands.back().clipB = opt.deskH;
+            }
+            if (opt.FullLens()) BandThrough(bands.back(), holes.back().cx - 0.5f, holes.back().cy - 0.5f);
+        }
         if (state.calendar.empty() || opt.fakeCalendar) {
             const int td = LocalToday(), start = td - ((td + 4) % 7) - 52 * 7;
             state.calendarStart = start;
@@ -242,14 +257,15 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
             bfx.Trigger(item.substr(0, colon), colon == std::string::npos ? 1 : std::atoi(item.c_str() + colon + 1), 0.0);
             pos = end + 1;
         }
-        const BandLayout& b = bands[0];
-        float aspect = 1, tx = 0, ty = 0;
-        BandFxFrame(b, look, aspect, tx, ty);
-        std::vector<std::vector<FxSplat>> per(1);
+        std::vector<std::vector<FxSplat>> per(bands.size());
         bfx.Activity(opt.snapT);
-        bfx.Build(opt.snapT, aspect, tx, ty, scene.params.palette, per[0]);
+        for (size_t k = 0; k < bands.size(); ++k) {
+            float aspect = 1, tx = 0, ty = 0;
+            BandFxFrame(bands[k], look, aspect, tx, ty);
+            bfx.Build(opt.snapT, aspect, tx, ty, scene.params.palette, per[k]);
+        }
         r.SetBandEffects(per, true);
-        Log(L"스냅숏 띠: %dx%d (y %d), 빛 점 %zu개", b.w, b.h, b.y, per[0].size());
+        Log(L"스냅숏 띠: %dx%d (y %d), 띠 %zu개, 빛 점 %zu개", bands[0].w, bands[0].h, bands[0].y, bands.size(), per[0].size());
     }
     if (!opt.snapFx.empty() || opt.today > 0) {
         // 0초에 사건 → t 초까지 30fps 로 진행한 효과
@@ -272,7 +288,7 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
         r.SetEffects(splats, glow);
         Log(L"스냅숏 효과: 빛 점 %zu개, 플레어 빛 %.3f", splats.size(), glow[0]);
     }
-    r.Draw(opt.snapT * phys::SPIN_SPEED, {true});
+    r.Draw(opt.snapT * phys::SPIN_SPEED, std::vector<bool>(holes.size(), true));
     std::vector<uint32_t> px;
     if (!gpu.Readback(px)) return 1;
 
@@ -445,6 +461,11 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
             // 은하수 띠: 작업표시줄 바로 위 (작업 영역을 못 읽으면 모니터 아래 끝)
             const LONG workBottom = i < work.size() ? work[i].bottom : m.bottom;
             bands.push_back(MakeBandLayout(m.left - origin.x, m.right - m.left, mh, workBottom - origin.y, opt.diagonal));
+            // 띠 끝이 옆 모니터로 넘어가지 않게 이 모니터 안만
+            bands.back().clipL = m.left - origin.x;
+            bands.back().clipT = m.top - origin.y;
+            bands.back().clipR = m.right - origin.x;
+            bands.back().clipB = m.bottom - origin.y;
             // 아인슈타인 고리: 띠 가운데 줄이 이 모니터의 블랙홀 중심을 지나게
             if (opt.FullLens()) BandThrough(bands.back(), holes.back().cx - 0.5f, holes.back().cy - 0.5f);
         }

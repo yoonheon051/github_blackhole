@@ -30,6 +30,7 @@ cbuffer BackgroundCB : register(b1) {
     float4 gSpots[8];     // 중심 x, y (그림판 좌표), 1/(그림자 반지름×3.2), -
     float4 gBands[4];     // 은하수 띠: 왼쪽 위 끝 x, y (그림판 좌표), 길이 방향 cos, sin (비스듬한 띠)
     int4   gBandRow[4];   // x: 띠 그림이 gBandTex 의 몇 번째 줄부터인지, y: 길이, z: 두께
+    int4   gBandClip[4];  // 띠를 그릴 수 있는 곳 (그림판 좌표 왼쪽, 위, 오른쪽, 아래. 오른쪽·아래 미포함): 자기 모니터
     float4 gLensHoles[8]; // 화면 전체 렌즈 (아인슈타인 고리): 블랙홀 중심 x, y (픽셀 번호), 1/(충돌 변수 1 의 px), w > 0 이면 켜짐
 };
 
@@ -68,6 +69,8 @@ float3 SpaceRaw(int2 o, uint2 dims) {
     for (uint k = 0; k < gBandCount; ++k) {   // 은하수 띠 (블랙홀 렌즈에 비친 모습도 같이 휘게 배경에 섞음)
         float4 B = gBands[k];
         int4 R = gBandRow[k];
+        int4 C = gBandClip[k];
+        if (o.x < C.x || o.y < C.y || o.x >= C.z || o.y >= C.w) continue;   // 다른 모니터
         float2 d = float2(o) + 0.5 - B.xy;
         float2 l = float2(dot(d, B.zw), dot(d, float2(-B.w, B.z)));
         if (all(l >= 0) && l.x < R.y && l.y < R.z) c += BandSample(l, R);

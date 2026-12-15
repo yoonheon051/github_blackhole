@@ -47,9 +47,10 @@ struct alignas(16) BackgroundConstants {
     float spots[kMaxSpots][4];
     float bands[kMaxBands][4];       // 왼쪽 위 끝 x, y, 길이 방향 cos, sin
     int32_t bandRow[kMaxBands][4];   // gBandTex 시작 줄, 길이, 두께
+    int32_t bandClip[kMaxBands][4];  // 띠를 그릴 수 있는 곳 (왼쪽, 위, 오른쪽, 아래)
     float lensHoles[kMaxSpots][4];   // 화면 전체 렌즈: 블랙홀 중심 x, y (픽셀 번호), 1/(충돌 변수 1 의 px), 켜짐 1
 };
-static_assert(sizeof(BackgroundConstants) == 32 + 32 * kMaxSpots + 32 * kMaxBands, "HLSL cbuffer 와 크기가 달라짐");
+static_assert(sizeof(BackgroundConstants) == 32 + 32 * kMaxSpots + 48 * kMaxBands, "HLSL cbuffer 와 크기가 달라짐");
 constexpr int kLensTableSize = 2048;   // gLensTable 칸 수 (u = B_CRIT / b 를 0~1 에 고르게)
 
 // band.hlsl 의 cbuffer BandCB
@@ -64,7 +65,13 @@ struct alignas(16) BandConstants {
 };
 static_assert(sizeof(BandConstants) == 48, "HLSL cbuffer 와 크기가 달라짐");
 
-// 띠의 움직이는 빛 점들이 덮는 곳 (band.hlsl 과 같은 계산, 그림판 밖은 자름). 없으면 빈 사각형
+// 띠를 그릴 수 있는 곳: 자기 모니터 (정해져 있지 않으면 그림판 전체)
+RECT BandClip(const BandLayout& b, int cw, int ch) {
+    if (!b.HasClip()) return {0, 0, cw, ch};
+    return {std::max(0, b.clipL), std::max(0, b.clipT), std::min(cw, b.clipR), std::min(ch, b.clipB)};
+}
+
+// 띠의 움직이는 빛 점들이 덮는 곳 (band.hlsl 과 같은 계산, 띠를 그릴 수 있는 곳 밖은 자름). 없으면 빈 사각형
 constexpr float kSplatReach = 3.0f;   // band.hlsl 의 REACH
 RECT SplatBounds(const BandLayout& b, const std::vector<FxSplat>& splats, size_t n, int cw, int ch) {
     const float u = static_cast<float>(b.FxUnit()), c = std::cos(b.angle), s = std::sin(b.angle);
@@ -79,8 +86,9 @@ RECT SplatBounds(const BandLayout& b, const std::vector<FxSplat>& splats, size_t
         y1 = std::max(y1, Y + r);
     }
     if (x1 < x0) return {0, 0, 0, 0};
-    RECT r{std::max(0, static_cast<int>(std::floor(x0))), std::max(0, static_cast<int>(std::floor(y0))),
-           std::min(cw, static_cast<int>(std::ceil(x1))), std::min(ch, static_cast<int>(std::ceil(y1)))};
+    const RECT clip = BandClip(b, cw, ch);
+    RECT r{std::max(clip.left, static_cast<LONG>(std::floor(x0))), std::max(clip.top, static_cast<LONG>(std::floor(y0))),
+           std::min(clip.right, static_cast<LONG>(std::ceil(x1))), std::min(clip.bottom, static_cast<LONG>(std::ceil(y1)))};
     if (r.right <= r.left || r.bottom <= r.top) return {0, 0, 0, 0};
     return r;
 }
@@ -485,6 +493,11 @@ void Renderer::UploadBackgroundConstants() {
             bc.bandRow[k][0] = bandRow_[k];
             bc.bandRow[k][1] = bands_[k].w;
             bc.bandRow[k][2] = bands_[k].h;
+            const RECT clip = BandClip(bands_[k], static_cast<int>(gpu_->width()), static_cast<int>(gpu_->height()));
+            bc.bandClip[k][0] = clip.left;
+            bc.bandClip[k][1] = clip.top;
+            bc.bandClip[k][2] = clip.right;
+            bc.bandClip[k][3] = clip.bottom;
         }
     }
     gpu_->context()->UpdateSubresource(bgCb_.Get(), 0, nullptr, &bc, 0, 0);
@@ -617,14 +630,17 @@ std::vector<RECT> Renderer::Draw(double tw, const std::vector<bool>& visible) {
         ctx->VSSetConstantBuffers(2, 1, &bcb);
         ctx->PSSetShader(fxPs_.Get(), nullptr, 0);
         ctx->OMSetBlendState(addBlend_.Get(), nullptr, 0xFFFFFFFF);
-        const float cw = static_cast<float>(gpu_->width()), ch = static_cast<float>(gpu_->height());
-        const D3D11_VIEWPORT vp{0, 0, cw, ch, 0, 1};
+        const int cw = static_cast<int>(gpu_->width()), ch = static_cast<int>(gpu_->height());
         for (size_t k = 0; k < bands_.size(); ++k) {
             if (!bandVisible(k) || Empty(bandDirty_[k])) continue;
             const BandLayout& b = bands_[k];
             if (bandCount_[k] > 0) {
+                // 뷰포트 = 이 띠의 모니터: 옆 모니터로 넘어가는 빛은 잘림. 좌표는 뷰포트 왼쪽 위 기준으로
+                const RECT clip = BandClip(b, cw, ch);
+                const D3D11_VIEWPORT vp = RectViewport(clip);
                 const float unit = static_cast<float>(b.FxUnit());
-                BandConstants bc{{cw, ch}, unit, b.h / unit, {static_cast<float>(b.x), static_cast<float>(b.y)},
+                BandConstants bc{{vp.Width, vp.Height}, unit, b.h / unit,
+                                 {static_cast<float>(b.x - clip.left), static_cast<float>(b.y - clip.top)},
                                  {std::cos(b.angle), std::sin(b.angle)}, bandFirst_[k], {}};
                 D3D11_MAPPED_SUBRESOURCE m{};
                 if (SUCCEEDED(ctx->Map(bandCb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {

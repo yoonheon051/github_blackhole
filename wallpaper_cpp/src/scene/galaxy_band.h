@@ -25,7 +25,11 @@ struct BandLayout {
     int x, y, w, h;
     float angle = 0;
     int unit = 0;
+    // 띠를 그릴 수 있는 곳 (그림판 좌표, 오른쪽·아래 끝 미포함). 비어 있으면 그림판 전체
+    //   여러 모니터: 띠 끝을 화면 밖으로 늘린 부분이 옆 모니터에 그려지지 않게 자기 모니터로 자름
+    int clipL = 0, clipT = 0, clipR = 0, clipB = 0;
     int FxUnit() const { return unit > 0 ? unit : h; }
+    bool HasClip() const { return clipR > clipL && clipB > clipT; }
 };
 
 // 모니터 높이·작업 영역 아래쪽 → 띠 자리
