@@ -55,8 +55,8 @@ BandLook MakeBandLook(const GithubState& s, bool milky = false);
 // 깃허브 값을 아직 못 받았을 때 보여 줄 가짜 잔디 (스냅숏·처음 켤 때)
 std::vector<int> DemoCalendar(int days, unsigned seed);
 
-// 오늘 별 자리 (띠 안 비율 0~1). 달력이 비었으면 false
-bool BandTodayPos(const BandLook& look, float& u, float& v);
+// 오늘 별 자리 (띠 안 비율 0~1). w·h 는 띠 크기 (비스듬한 띠에서 화면 끝에 걸리지 않게). 달력이 비었으면 false
+bool BandTodayPos(const BandLook& look, int w, int h, float& u, float& v);
 
 // BandEffects::Build 에 넘길 값: 띠 길이와 오늘 별 자리 (움직이는 빛 단위)
 void BandFxFrame(const BandLayout& b, const BandLook& look, float& aspect, float& tx, float& ty);
