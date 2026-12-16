@@ -13,7 +13,9 @@
 //   --streak N / --idle H   연속 작업 일수 / 마지막 활동 뒤 시간 (없으면 state.json)
 //   --today N         오늘 contribution
 //   --demo            깃허브 사건 대신 몇 초마다 가짜 사건 (확인용)
-//   --offline         깃허브를 확인하지 않음 (state.json·옵션 값으로 고정)
+//   --offline         깃허브를 확인하지 않음 (state.json·옵션 값으로 고정, 자동 업데이트도 안 함)
+//   --no-update       새 exe 가 릴리스에 올라와도 바꾸지 않음 (자동 업데이트는 설치된 exe 일 때만 함)
+//   --check-update    릴리스의 새 exe 를 한 번 확인하고 끝 (설치된 exe 면 바꿈, 아니면 받아서 확인만)
 //   --check-github [watch]   깃허브 확인을 한 번 하고 기록에 남긴 뒤 끝 (watch: 사건 감시 시험도)
 //   --snapshot a.bmp [--size 864] [--t 1.3] [--black]   블랙홀 하나를 BMP 로 저장하고 끝 (확인용)
 //       [--fx commit:3,merge:1] [--today N]   0초에 사건을 일으키고 t 초 뒤 효과까지 그림
@@ -45,6 +47,7 @@
 #include "physics/constants.h"
 #include "platform/desktop_host.h"
 #include "platform/power.h"
+#include "platform/updater.h"
 #include "platform/wallpaper_window.h"
 #include "github/triggers.h"
 #include "scene/effects.h"
@@ -75,6 +78,8 @@ struct Options {
     int today = -1;
     bool demo = false;
     bool github = true;      // --offline 이면 false
+    bool update = true;      // --no-update 이면 false
+    bool checkUpdate = false;   // --check-update
     int checkGithub = 0;     // --check-github (1), --check-github watch (2)
     std::wstring snapPath;   // --snapshot
     int snapSize = 864;
@@ -127,6 +132,8 @@ Options ParseOptions() {
         else if (a == L"--today") o.today = _wtoi(next());
         else if (a == L"--demo") o.demo = true;
         else if (a == L"--offline" || a == L"--no-bridge") o.github = false;
+        else if (a == L"--no-update") o.update = false;
+        else if (a == L"--check-update") o.checkUpdate = true;
         else if (a == L"--check-github") {
             o.checkGithub = 1;
             if (i + 1 < argc && std::wstring(argv[i + 1]) == L"watch") {
@@ -344,12 +351,18 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
     return 0;
 }
 
-// 메시지를 모두 처리. Ctrl+Alt+Q 나 WM_QUIT 이면 false
+bool g_relaunch = false;   // 새 exe 로 바꿔 끼워서, 끝낼 때 다시 켬
+
+// 메시지를 모두 처리. Ctrl+Alt+Q 나 WM_QUIT, 업데이트를 마쳤으면 false
 bool PumpMessages() {
     MSG msg;
     bool keep = true;
     while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
         if (msg.message == WM_QUIT || (msg.message == WM_HOTKEY && msg.wParam == kHotkeyId)) keep = false;
+        if (msg.message == WM_BH_UPDATED) {
+            g_relaunch = true;
+            keep = false;
+        }
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
@@ -723,6 +736,13 @@ int Run() {
         return s.error.empty() ? 0 : 1;
     }
 
+    if (opt.checkUpdate) {   // 확인용: 업데이트를 한 번
+        std::wstring msg;
+        const UpdateResult r = CheckForUpdate(IsInstalledCopy(), msg);
+        Log(L"업데이트 확인: %s", msg.c_str());
+        return r == UpdateResult::Failed ? 1 : 0;
+    }
+
     if (!opt.snapPath.empty()) {
         Scene scene;
         scene.spin = targets.spin;
@@ -751,6 +771,8 @@ int Run() {
     } else {
         Log(L"깃허브 확인 없이 실행 (--offline): 지금 값으로 고정");
     }
+    Updater updater;
+    if (opt.github && opt.update && !opt.window && IsInstalledCopy()) updater.Start(GetCurrentThreadId());
 
     std::vector<double> crashes;
     bool first = true;
@@ -774,7 +796,7 @@ int Run() {
         std::wstring why;
         const End end = RunSession(lv, host, timer, clock, why);
         if (end == End::Quit) {
-            Log(L"끝냄");
+            Log(g_relaunch ? L"새 exe 로 다시 켬" : L"끝냄");
             break;
         }
         const double now = clock.Now();
@@ -799,6 +821,7 @@ done:
     if (!opt.window) RefreshWallpaper();
     if (timer) CloseHandle(timer);
     if (mutex) CloseHandle(mutex);
+    if (g_relaunch) RelaunchSelf();   // 이미 실행 중 확인(mutex)을 놓은 뒤에 켬
     return code;
 }
 

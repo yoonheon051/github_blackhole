@@ -27,7 +27,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # GPU 가 없어도 Mesa llvmpipe 로 돎
       - name: C++ 프로필 프로그램 빌드

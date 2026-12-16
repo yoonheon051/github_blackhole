@@ -290,6 +290,7 @@ Windows 배경화면은 C++ / Direct3D 11로 만든 `blackhole.exe` 하나로 �
    ```powershell
    .\wallpaper_cpp\tools\set_startup.ps1
    ```
+   이렇게 설치한 exe는 릴리스에 새 `blackhole.exe`가 올라오면 스스로 받아서 바꾸고 다시 켠다 (6시간마다 확인, 받은 파일의 SHA-256을 확인한 뒤에만).
 
 직접 빌드하려면 Visual Studio 2022의 "C++를 사용한 데스크톱 개발"을 설치하고 [wallpaper_cpp/README.md](wallpaper_cpp/README.md#빌드)를 따른다.
 

@@ -42,6 +42,8 @@ cmake --build --preset release
 
 exe 는 `wallpaper_cpp\bin\blackhole.exe`(릴리스에서 받았거나 빌드 결과를 복사해 둔 것, git 에는 안 올림) → 없으면 빌드 폴더의 것을 복사한다. 새로 빌드한 뒤 바꾸려면 배경화면을 끄고 다시 돌린다.
 
+**자동 업데이트.** 이렇게 설치한 exe(`%LOCALAPPDATA%\Programs\github_blackhole\blackhole.exe`)는 켜고 2분 뒤, 그 뒤로 6시간마다 `wallpaper` 릴리스를 확인한다. 릴리스의 `blackhole.exe` SHA-256(깃허브가 붙여 주는 digest)이 지금 exe 와 다르면 받아서, 받은 파일의 SHA-256 이 같을 때만 바꿔 끼우고 다시 켠다. 켜져 있는 exe 는 지울 수 없어서 `blackhole.exe.old` 로 이름만 바꿔 두고, 다음에 켰을 때 지운다. 빌드 폴더 등 다른 자리에서 켠 exe 는 건드리지 않는다. 확인할 저장소는 빌드할 때 정해진다 (Actions 에서 빌드하면 그 저장소). 직접 빌드한 exe 를 설치해 두면 릴리스와 달라서 곧 릴리스 것으로 바뀌니, 그때는 `--no-update` 를 붙인다.
+
 | 옵션 | 설명 |
 |---|---|
 | `--window` | 바탕화면 대신 보통 창에 그림 |
@@ -52,6 +54,8 @@ exe 는 `wallpaper_cpp\bin\blackhole.exe`(릴리스에서 받았거나 빌드 �
 | `--today 8` | 오늘 contribution |
 | `--demo` | 깃허브 사건 대신 몇 초마다 가짜 사건(커밋·머지·릴리스) (확인용) |
 | `--offline` | 깃허브를 확인하지 않음 → 켤 때 값으로 고정 (`--no-bridge` 도 같은 뜻으로 받음) |
+| `--no-update` | 자동 업데이트를 하지 않음 (`--offline` 이어도 안 함) |
+| `--check-update` | 릴리스의 새 exe 를 한 번 확인하고 끝. 설치된 exe 면 바꿔 끼우고, 아니면 받아서 SHA-256 만 확인 (확인용) |
 | `--check-github [watch]` | 깃허브 확인을 한 번 하고 기록에 남긴 뒤 끝. `watch` 면 사건 감시 시험도 (확인용) |
 | `--fps 30` | 기본 품질의 초당 프레임 |
 | `--force-warp` | GPU 대신 WARP(CPU)로 그림. GPU 없는 PC 흉내 |

@@ -20,7 +20,7 @@ jobs:
   linux:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 패키지
         run: |
@@ -68,7 +68,7 @@ jobs:
           ls -la out
 
       - name: 프로필 GIF 미리 보기 올리기
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: profile-preview
           path: |
@@ -78,7 +78,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: 빌드
         shell: pwsh
         run: |
@@ -106,7 +106,7 @@ jobs:
           }
           Get-ChildItem out | Select-Object Name, Length
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-snapshot
           path: out/

@@ -53,6 +53,7 @@ add_executable(blackhole_wallpaper WIN32
     src/platform/desktop_host.cpp
     src/platform/wallpaper_window.cpp
     src/platform/power.cpp
+    src/platform/updater.cpp
     src/gfx/gpu.cpp
     src/gfx/renderer.cpp
     src/physics/fft.cpp
@@ -73,7 +74,13 @@ add_executable(blackhole_wallpaper WIN32
 )
 add_dependencies(blackhole_wallpaper shaders)
 target_include_directories(blackhole_wallpaper PRIVATE src ${SHADER_OUT})
-target_compile_definitions(blackhole_wallpaper PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+# 자동 업데이트가 확인할 저장소: Actions 에서 빌드하면 그 저장소(Fork 면 내 저장소), 아니면 원래 저장소
+set(BH_UPDATE_REPO "$ENV{GITHUB_REPOSITORY}")
+if(NOT BH_UPDATE_REPO)
+    set(BH_UPDATE_REPO "yoonheon051/github_blackhole")
+endif()
+target_compile_definitions(blackhole_wallpaper PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
+                           BH_UPDATE_REPO="${BH_UPDATE_REPO}")
 target_compile_options(blackhole_wallpaper PRIVATE /W4 /permissive- /utf-8 /EHsc)
-target_link_libraries(blackhole_wallpaper PRIVATE d3d11 dxgi user32 gdi32 shell32 ole32 winhttp)
+target_link_libraries(blackhole_wallpaper PRIVATE d3d11 dxgi user32 gdi32 shell32 ole32 winhttp bcrypt)
 set_target_properties(blackhole_wallpaper PROPERTIES OUTPUT_NAME blackhole)
