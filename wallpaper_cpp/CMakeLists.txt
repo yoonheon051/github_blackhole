@@ -1,5 +1,5 @@
 # 블랙홀 움직이는 배경화면 (C++ / Direct3D 11)
-# 빌드: cmake --preset release && cmake --build --preset release
+# 빌드: cmake --preset vs2022 && cmake --build --preset release
 cmake_minimum_required(VERSION 3.21)
 project(blackhole_wallpaper LANGUAGES CXX)
 

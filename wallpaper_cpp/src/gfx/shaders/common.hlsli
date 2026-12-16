@@ -32,6 +32,7 @@ cbuffer BackgroundCB : register(b1) {
     int4   gBandRow[4];   // x: 띠 그림이 gBandTex 의 몇 번째 줄부터인지, y: 길이, z: 두께
     int4   gBandClip[4];  // 띠를 그릴 수 있는 곳 (그림판 좌표 왼쪽, 위, 오른쪽, 아래. 오른쪽·아래 미포함): 자기 모니터
     float4 gLensHoles[8]; // 화면 전체 렌즈 (아인슈타인 고리): 블랙홀 중심 x, y (픽셀 번호), 1/(충돌 변수 1 의 px), w > 0 이면 켜짐
+    int4   gHoleArea[8];  // 블랙홀마다 자기 모니터 (그림판 좌표 왼쪽, 위, 오른쪽, 아래. 오른쪽·아래 미포함)
 };
 
 Texture2D<float4> gBackground : register(t4);   // 빛을 뺀 우주 배경 (그림판 전체, 8비트)
@@ -40,9 +41,16 @@ Texture2D<float> gLensTable : register(t8);     // 화면 전체 렌즈 표: u =
 
 static const float B_CRIT = 2.598076211;        // 그림자 반지름 (슈바르츠실트 반지름 단위, constants.h)
 
+// 픽셀 p 가 블랙홀 k 의 모니터 안인지 (렌즈·주변 빛은 자기 모니터의 블랙홀 것만)
+bool InHoleArea(uint k, float2 p) {
+    int4 A = gHoleArea[k];
+    return p.x >= A.x && p.y >= A.y && p.x < A.z && p.y < A.w;
+}
+
 float SpotGlow(float2 p) {
     float g = 0;
     for (uint k = 0; k < gSpotCount; ++k) {
+        if (!InHoleArea(k, p)) continue;
         float dm = length(p - gSpots[k].xy) * gSpots[k].z;
         g = max(g, exp(-dm * dm) * 0.11);
     }
@@ -100,11 +108,11 @@ float3 SpaceRawAt(float2 s, uint2 dims) {
 // 렌즈를 지나 보이는 배경 (빛 빼고). 렌즈가 꺼져 있으면 SpaceRaw 그대로
 float3 SpaceLensed(int2 o, uint2 dims) {
     if (gLensHoles[0].w <= 0) return SpaceRaw(o, dims);
-    float4 L = gLensHoles[0];   // 가장 가까운 블랙홀 (모니터마다 하나)
+    float4 L = gLensHoles[0];   // 이 픽셀이 있는 모니터의 블랙홀 (모니터마다 하나. 겹치면 가장 가까운 것)
     float best = 1e30;
     for (uint k = 0; k < gSpotCount; ++k) {
         float d = length(float2(o) - gLensHoles[k].xy);
-        if (gLensHoles[k].w > 0 && d < best) {
+        if (gLensHoles[k].w > 0 && InHoleArea(k, float2(o)) && d < best) {
             best = d;
             L = gLensHoles[k];
         }

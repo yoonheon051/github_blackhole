@@ -19,7 +19,7 @@
 //       [--fx commit:3,merge:1] [--today N]   0초에 사건을 일으키고 t 초 뒤 효과까지 그림
 //   --snapshot a.bmp --desktop 1920x1080 [--taskbar 48] [--t 2] [--fx merge:1] [--fake-calendar]
 //       바탕화면 전체(배경 + 블랙홀 + 작업표시줄 위 은하수 띠)를 BMP 로 (띠 확인용. 달력이 없으면 가짜 잔디)
-//       [--monitors 2]   바탕화면을 가로로 같은 크기 모니터 N 개로 나눠 그림 (여러 모니터 확인용)
+//       [--monitors 2 | --monitors 1920,2560]   바탕화면을 가로로 모니터 N 개(같은 너비) 또는 적은 너비들로 나눠 그림 (여러 모니터 확인용)
 //   --no-band         은하수 띠를 그리지 않음
 //   --flat-band       은하수 띠를 비스듬한 은하수 대신 작업표시줄 위 얇은 띠로
 //   --no-einstein     비스듬한 은하수를 블랙홀 바로 뒤로 옮기지 않고, 렌즈도 블랙홀 둘레에만 (아인슈타인 고리 없음)
@@ -83,7 +83,8 @@ struct Options {
     std::string snapFx;          // --fx kind:n,...
     int deskW = 0, deskH = 0;    // --desktop WxH (바탕화면 전체 스냅숏)
     int taskbar = 48;            // --taskbar
-    int monitors = 1;            // --monitors N (바탕화면 스냅숏을 가로로 나눈 모니터 수)
+    std::vector<int> monitorW;   // --monitors (바탕화면 스냅숏을 가로로 나눈 모니터 너비들, 비면 하나)
+    int monitorN = 1;
     bool fakeCalendar = false;   // --fake-calendar
     bool band = true;            // --no-band 이면 false
     bool diagonal = true;        // --flat-band 이면 false (작업표시줄 위 얇은 띠)
@@ -147,7 +148,19 @@ Options ParseOptions() {
             }
         }
         else if (a == L"--taskbar") o.taskbar = std::max(0, _wtoi(next()));
-        else if (a == L"--monitors") o.monitors = std::clamp(_wtoi(next()), 1, 4);
+        else if (a == L"--monitors") {
+            const std::wstring v = next();
+            if (v.find(L',') == std::wstring::npos) {
+                o.monitorN = std::clamp(_wtoi(v.c_str()), 1, 4);
+            } else {
+                for (size_t pos = 0; pos <= v.size() && o.monitorW.size() < 4;) {
+                    size_t end = v.find(L',', pos);
+                    if (end == std::wstring::npos) end = v.size();
+                    o.monitorW.push_back(std::max(64, _wtoi(v.substr(pos, end - pos).c_str())));
+                    pos = end + 1;
+                }
+            }
+        }
         else if (a == L"--fake-calendar") o.fakeCalendar = true;
         else if (a == L"--no-band") o.band = false;
         else if (a == L"--flat-band") o.diagonal = false;
@@ -208,6 +221,24 @@ struct Scene {
     float spin = 1;   // 회전 속도 배율 (스트릭)
 };
 
+// 모니터 하나 (그림판 좌표) → 가운데 블랙홀. 렌즈·주변 빛은 이 모니터 안만
+HoleLayout HoleOnMonitor(const RECT& m) {
+    const int mh = m.bottom - m.top;
+    HoleLayout h{(m.left + m.right) / 2, m.top + mh / 2, static_cast<int>(mh * kSizeRatio) / 2 * 2};
+    h.areaL = m.left;
+    h.areaT = m.top;
+    h.areaR = m.right;
+    h.areaB = m.bottom;
+    return h;
+}
+
+void ClipToMonitor(BandLayout& b, const RECT& m) {
+    b.clipL = m.left;
+    b.clipT = m.top;
+    b.clipR = m.right;
+    b.clipB = m.bottom;
+}
+
 // 확인용 스냅숏: 블랙홀 하나(또는 --desktop 이면 바탕화면 전체)를 화면 없이 그려서 BMP 로 저장
 int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
     Gpu gpu;
@@ -221,17 +252,17 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
     if (desk) {
         // 가로로 같은 크기 모니터 N 개 (실제 바탕화면처럼 모니터마다 블랙홀·띠 하나, 띠는 자기 모니터 안만)
         holes.clear();
-        const int mw = opt.deskW / opt.monitors;
-        for (int i = 0; i < opt.monitors; ++i) {
-            const int left = i * mw;
-            holes.push_back({left + mw / 2, opt.deskH / 2, static_cast<int>(opt.deskH * kSizeRatio) / 2 * 2});
+        std::vector<int> widths = opt.monitorW;
+        if (widths.empty()) widths.assign(opt.monitorN, opt.deskW / opt.monitorN);
+        int left = 0;
+        for (const int mw : widths) {
+            const RECT area{left, 0, std::min(left + mw, opt.deskW), opt.deskH};
+            left += mw;
+            if (area.right <= area.left) break;
+            holes.push_back(HoleOnMonitor(area));
             if (!opt.band) continue;
-            bands.push_back(MakeBandLayout(left, mw, opt.deskH, opt.deskH - opt.taskbar, opt.diagonal));
-            if (opt.monitors > 1) {
-                bands.back().clipL = left;
-                bands.back().clipR = left + mw;
-                bands.back().clipB = opt.deskH;
-            }
+            bands.push_back(MakeBandLayout(area.left, area.right - area.left, opt.deskH, opt.deskH - opt.taskbar, opt.diagonal));
+            if (widths.size() > 1) ClipToMonitor(bands.back(), area);
             if (opt.FullLens()) BandThrough(bands.back(), holes.back().cx - 0.5f, holes.back().cy - 0.5f);
         }
         if (state.calendar.empty() || opt.fakeCalendar) {
@@ -456,16 +487,12 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
         for (size_t i = 0; i < monitors.size(); ++i) {
             const RECT& m = monitors[i];
             const int mh = m.bottom - m.top;
-            holes.push_back({m.left - origin.x + (m.right - m.left) / 2, m.top - origin.y + mh / 2,
-                             static_cast<int>(mh * kSizeRatio) / 2 * 2});
+            const RECT area{m.left - origin.x, m.top - origin.y, m.right - origin.x, m.bottom - origin.y};
+            holes.push_back(HoleOnMonitor(area));
             // 은하수 띠: 작업표시줄 바로 위 (작업 영역을 못 읽으면 모니터 아래 끝)
             const LONG workBottom = i < work.size() ? work[i].bottom : m.bottom;
-            bands.push_back(MakeBandLayout(m.left - origin.x, m.right - m.left, mh, workBottom - origin.y, opt.diagonal));
-            // 띠 끝이 옆 모니터로 넘어가지 않게 이 모니터 안만
-            bands.back().clipL = m.left - origin.x;
-            bands.back().clipT = m.top - origin.y;
-            bands.back().clipR = m.right - origin.x;
-            bands.back().clipB = m.bottom - origin.y;
+            bands.push_back(MakeBandLayout(area.left, area.right - area.left, mh, workBottom - origin.y, opt.diagonal));
+            ClipToMonitor(bands.back(), area);   // 띠 끝이 옆 모니터로 넘어가지 않게 이 모니터 안만
             // 아인슈타인 고리: 띠 가운데 줄이 이 모니터의 블랙홀 중심을 지나게
             if (opt.FullLens()) BandThrough(bands.back(), holes.back().cx - 0.5f, holes.back().cy - 0.5f);
         }

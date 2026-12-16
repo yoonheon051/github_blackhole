@@ -49,8 +49,9 @@ struct alignas(16) BackgroundConstants {
     int32_t bandRow[kMaxBands][4];   // gBandTex 시작 줄, 길이, 두께
     int32_t bandClip[kMaxBands][4];  // 띠를 그릴 수 있는 곳 (왼쪽, 위, 오른쪽, 아래)
     float lensHoles[kMaxSpots][4];   // 화면 전체 렌즈: 블랙홀 중심 x, y (픽셀 번호), 1/(충돌 변수 1 의 px), 켜짐 1
+    int32_t holeArea[kMaxSpots][4];  // 블랙홀마다 자기 모니터 (왼쪽, 위, 오른쪽, 아래)
 };
-static_assert(sizeof(BackgroundConstants) == 32 + 32 * kMaxSpots + 48 * kMaxBands, "HLSL cbuffer 와 크기가 달라짐");
+static_assert(sizeof(BackgroundConstants) == 32 + 48 * kMaxSpots + 48 * kMaxBands, "HLSL cbuffer 와 크기가 달라짐");
 constexpr int kLensTableSize = 2048;   // gLensTable 칸 수 (u = B_CRIT / b 를 0~1 에 고르게)
 
 // band.hlsl 의 cbuffer BandCB
@@ -215,12 +216,13 @@ void Renderer::LensSplats(std::vector<std::vector<FxSplat>>& perBand) const {
             // 띠 자기 좌표(움직이는 빛 단위) → 그림판 px → 가장 가까운 블랙홀의 렌즈로 옮김 → 다시 띠 좌표
             const double lx = sp.x * unit, ly = sp.y * unit;
             const double px = b.x + lx * c - ly * s, py = b.y + lx * s + ly * c;
-            const HoleLayout* best = &holes_[0];
+            const HoleLayout* best = nullptr;   // 이 점이 있는 모니터의 블랙홀 (배경 셰이더 SpaceLensed 와 같은 규칙)
             double bd = 1e300;
             for (const auto& hl : holes_) {
                 const double d = std::hypot(px - (hl.cx - 0.5), py - (hl.cy - 0.5));
-                if (d < bd) { bd = d; best = &hl; }
+                if (hl.Contains(px + 0.5, py + 0.5) && d < bd) { bd = d; best = &hl; }
             }
+            if (!best) continue;
             const double ppb = LensPxPerB(*best), beta = bd / ppb;
             if (beta < 1e-9) continue;
             const double kk = skyLens_->ImageB(beta) / beta;
@@ -473,7 +475,13 @@ void Renderer::UploadBackgroundConstants() {
         std::memcpy(bc.tint, tint_.data(), sizeof(float) * 3);
         const auto spots = BackgroundSpots();
         bc.spotCount = static_cast<uint32_t>(std::min(spots.size(), kMaxSpots));
+        const int cw = static_cast<int>(gpu_->width()), ch = static_cast<int>(gpu_->height());
         for (uint32_t k = 0; k < bc.spotCount; ++k) {
+            const HoleLayout& hl = holes_[k];
+            bc.holeArea[k][0] = hl.HasArea() ? hl.areaL : 0;
+            bc.holeArea[k][1] = hl.HasArea() ? hl.areaT : 0;
+            bc.holeArea[k][2] = hl.HasArea() ? hl.areaR : cw;
+            bc.holeArea[k][3] = hl.HasArea() ? hl.areaB : ch;
             bc.spots[k][0] = spots[k].cx;
             bc.spots[k][1] = spots[k].cy;
             bc.spots[k][2] = 1.0f / std::max(spots[k].radius * kGlowReach, 1e-3f);

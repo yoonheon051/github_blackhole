@@ -93,9 +93,12 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
-          $fixed = @("--offline", "--force-warp", "--desktop", "1920x1080", "--fake-calendar",
+          $fixed = @("--offline", "--force-warp", "--fake-calendar",
                      "--lang", "Python:3,Kotlin:1", "--contrib", "40", "--streak", "10")
-          $runs = @{ "desk.bmp" = @(); "desk_no_einstein.bmp" = @("--no-einstein") }
+          # desk_dual: 너비가 다른 모니터 둘. 띠·렌즈가 옆 모니터로 넘어가지 않는지 눈으로 확인
+          $runs = @{ "desk.bmp" = @("--desktop", "1920x1080");
+                     "desk_no_einstein.bmp" = @("--desktop", "1920x1080", "--no-einstein");
+                     "desk_dual.bmp" = @("--desktop", "4480x1080", "--monitors", "1920,2560") }
           foreach ($name in $runs.Keys) {
             $argv = @("--snapshot", "$PWD/out/$name") + $runs[$name] + $fixed
             $p = Start-Process build/Release/blackhole.exe -ArgumentList $argv -Wait -PassThru

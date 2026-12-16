@@ -21,6 +21,13 @@ namespace bh {
 struct HoleLayout {
     int cx, cy;   // 그림판 좌표 (모니터 가운데)
     int size;     // 정사각형 한 변 (px)
+    // 이 블랙홀의 모니터 (그림판 좌표, 오른쪽·아래 끝 미포함). 비어 있으면 그림판 전체
+    //   화면 전체 렌즈·주변 빛은 픽셀이 있는 모니터의 블랙홀 것만 씀 (모니터 크기가 달라도 경계가 모니터 경계와 같게)
+    int areaL = 0, areaT = 0, areaR = 0, areaB = 0;
+    bool HasArea() const { return areaR > areaL && areaB > areaT; }
+    bool Contains(double x, double y) const {
+        return !HasArea() || (x >= areaL && x < areaR && y >= areaT && y < areaB);
+    }
 };
 
 struct SceneParams {
