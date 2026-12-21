@@ -455,12 +455,13 @@ void PaintMilky(const BandLook& look, int w, int h, float gap0, float gap1, Canv
         Rgb c = Mix(starBase, Pick(pal, Hash01(day, 3)), 0.35f);
         c = Mix(c, cold, cool * 0.75f);
         const int L = lv[i];
-        if (L == 1) {   // 먼지구름: 별 없이 뭉게뭉게 옅은 빛 (가운데 하나 + 둘레 둘)
-            const Rgb dust = Mix(Mix(blueWhite, c, 0.5f), cold, cool * 0.5f);
-            cv.Dot(x, y, 2.4f * s, 0.10f * dim, dust);
+        if (L == 1) {   // 먼지구름: 그 자리 은하수 빛과 같은 색으로, 띠 결을 따라 길게 번진 옅은 빛 (점처럼 보이지 않게)
+            const float u = x / w, bg = bulge(u);
+            const Rgb dust = Mix(blueWhite, coreColor(u), bg);
+            cv.Blob(x, y, 4.5f * s, 2.0f * s, 0.055f * dim, dust);
             for (int k = 0; k < 2; ++k) {
-                const float a = 2 * kPi * Hash01(day, 90 + k), r = (1.2f + 1.0f * Hash01(day, 95 + k)) * s;
-                cv.Dot(x + r * std::cos(a), y + r * std::sin(a), 1.6f * s, 0.06f * dim, dust);
+                const float a = 2 * kPi * Hash01(day, 90 + k), r = (1.5f + 1.5f * Hash01(day, 95 + k)) * s;
+                cv.Blob(x + r * std::cos(a), y + 0.5f * r * std::sin(a), 3.0f * s, 1.5f * s, 0.035f * dim, dust);
             }
             continue;
         }
