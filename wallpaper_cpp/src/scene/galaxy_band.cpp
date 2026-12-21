@@ -139,6 +139,26 @@ public:
     }
     void Dot(float x, float y, float s, float amp, const Rgb& c) { Blob(x, y, s, s, amp, c); }
 
+    // 빛을 덜어 내기 (먹구름처럼 그 자리를 어둡게): 가운데에서 amp 만큼 줄임
+    void Absorb(float x, float y, float s, float amp) {
+        if (amp <= 0) return;
+        const int x0 = std::max(0, static_cast<int>(std::floor(x - 3 * s)));
+        const int x1 = std::min(w_ - 1, static_cast<int>(std::ceil(x + 3 * s)));
+        const int y0 = std::max(0, static_cast<int>(std::floor(y - 3 * s)));
+        const int y1 = std::min(h_ - 1, static_cast<int>(std::ceil(y + 3 * s)));
+        const float is = 1 / (2 * s * s);
+        for (int py = y0; py <= y1; ++py) {
+            const float dy = py - y;
+            float* row = &px_[(static_cast<size_t>(py) * w_) * 3];
+            for (int qx = x0; qx <= x1; ++qx) {
+                const float dx = qx - x, k = 1 - amp * std::exp(-(dx * dx + dy * dy) * is);
+                row[qx * 3 + 0] *= k;
+                row[qx * 3 + 1] *= k;
+                row[qx * 3 + 2] *= k;
+            }
+        }
+    }
+
     // 가는 선 (가장자리를 부드럽게)
     void Line(float ax, float ay, float bx, float by, float width, float alpha, const Rgb& c) {
         const int x0 = std::max(0, static_cast<int>(std::floor(std::min(ax, bx) - 2)));
@@ -246,7 +266,7 @@ BandFrame MakeBandFrame(const BandLayout& b, const BandLook& look) {
     const int n = static_cast<int>(look.calendar.size());
     f.todayLevel = lv.back();
     for (int i = 0; i < n - 1; ++i) {   // 오늘 별은 숨쉬기로 따로
-        if (lv[i] == 0) continue;
+        if (lv[i] < (look.milky ? 2 : 1)) continue;   // 은하수에선 1단계는 먼지구름이라 반짝이지 않음
         const int day = look.calendarStart + i;
         float su = 0, sv = 0;
         grid.Pos(day, su, sv);
@@ -412,23 +432,43 @@ void PaintMilky(const BandLook& look, int w, int h, float gap0, float gap1, Canv
         const Rgb c = tint < 0.3f ? Rgb{0.75f, 0.82f, 1.0f} : tint < 0.6f + 0.3f * bg ? coreColor(u) : Rgb{0.95f, 0.95f, 1.0f};
         cv.Dot(u * w, y, 0.55f * s, (0.04f + 0.12f * a * a) * dim, c);
     }
-    // 4) 잔디 별
+    // 4) 잔디: 안 한 날 = 빛이 빠진 흑점, 1단계 = 옅은 먼지구름, 2~4단계 = 별
     const Rgb starBase{0.82f, 0.88f, 1.0f}, cold{1.0f, 0.42f, 0.28f};
+    auto dayPos = [&](int i, float& x, float& y) {
+        float u = 0, v = 0;
+        grid.Pos(look.calendarStart + i, u, v);
+        if (i == n - 1) BandTodayPos(look, w, h, u, v);   // 오늘은 사건이 터지는 자리와 같게 (끝에 걸리지 않게 당긴 자리)
+        x = u * w;
+        y = v * h;
+    };
+    for (int i = 0; i < n; ++i) {   // 흑점 먼저: 띠의 빛과 흐린 별 무리를 그 자리만 덜어 냄
+        if (lv[i] != 0) continue;
+        float x = 0, y = 0;
+        dayPos(i, x, y);
+        cv.Absorb(x, y, 1.6f * s, 0.75f);
+    }
     for (int i = 0; i < n; ++i) {
         if (lv[i] == 0) continue;
         const int day = look.calendarStart + i;
-        float u = 0, v = 0;
-        grid.Pos(day, u, v);
-        if (i == n - 1) BandTodayPos(look, w, h, u, v);   // 오늘 별은 사건이 터지는 자리와 같게 (끝에 걸리지 않게 당긴 자리)
-        const float x = u * w, y = v * h;
+        float x = 0, y = 0;
+        dayPos(i, x, y);
         Rgb c = Mix(starBase, Pick(pal, Hash01(day, 3)), 0.35f);
         c = Mix(c, cold, cool * 0.75f);
-        // 잔디가 진할수록 밝고 크게 (1단계도 흐린 별 무리보다 또렷하게)
-        static constexpr float kCore[5] = {0, 1.00f, 1.20f, 1.40f, 1.60f};
-        static constexpr float kAmp[5] = {0, 0.80f, 1.00f, 1.20f, 1.40f};
-        static constexpr float kHaloS[5] = {0, 2.2f, 3.0f, 3.8f, 5.0f};
-        static constexpr float kHaloA[5] = {0, 0.04f, 0.08f, 0.12f, 0.18f};
         const int L = lv[i];
+        if (L == 1) {   // 먼지구름: 별 없이 뭉게뭉게 옅은 빛 (가운데 하나 + 둘레 둘)
+            const Rgb dust = Mix(Mix(blueWhite, c, 0.5f), cold, cool * 0.5f);
+            cv.Dot(x, y, 2.4f * s, 0.10f * dim, dust);
+            for (int k = 0; k < 2; ++k) {
+                const float a = 2 * kPi * Hash01(day, 90 + k), r = (1.2f + 1.0f * Hash01(day, 95 + k)) * s;
+                cv.Dot(x + r * std::cos(a), y + r * std::sin(a), 1.6f * s, 0.06f * dim, dust);
+            }
+            continue;
+        }
+        // 잔디가 진할수록 밝고 크게
+        static constexpr float kCore[5] = {0, 0, 1.10f, 1.35f, 1.60f};
+        static constexpr float kAmp[5] = {0, 0, 0.90f, 1.15f, 1.40f};
+        static constexpr float kHaloS[5] = {0, 0, 2.6f, 3.6f, 5.0f};
+        static constexpr float kHaloA[5] = {0, 0, 0.06f, 0.11f, 0.18f};
         cv.Dot(x, y, kCore[L] * s, kAmp[L] * dim, c);
         if (kHaloA[L] > 0) cv.Dot(x, y, kHaloS[L] * s, kHaloA[L] * dim, c);
         if (L == 4) {
