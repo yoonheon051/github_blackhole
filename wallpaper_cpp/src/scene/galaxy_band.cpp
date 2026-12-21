@@ -41,9 +41,6 @@ Rgb Pick(const Palette& pal, float r) {
     return pal.back().color;
 }
 
-// 날 i 의 별 자리 (띠 안 비율)
-// 0 근처에 몰린 값 (-1.5 ~ 1.5 쯤, 표준 편차 약 0.5): 은하수 두께 방향으로 별이 가운데에 많게
-float Bell(int day, int salt) { return Hash01(day, salt) + Hash01(day, salt + 1) + Hash01(day, salt + 2) - 1.5f; }
 float MilkyWave(float u) { return 0.04f * std::sin(u * 2 * kPi * 0.8f + 0.9f); }   // 가운데 줄이 완만하게 휨
 
 struct Grid {
@@ -56,9 +53,9 @@ struct Grid {
     }
     void Pos(int day, float& u, float& v) const {
         const int col = (day - weekStart) / 7, row = Weekday(day);
-        if (milky) {   // 칸 없이: 주 순서대로 길이 방향, 두께 방향은 가운데에 몰리게 흩뿌림
+        if (milky) {   // 칸 없이 흩뿌리되 잔디처럼: 주 순서대로 길이 방향, 두께 방향은 요일 순서 (위 = 일요일 … 아래 = 토요일)
             u = kMilkyMarginU + (col + 0.5f + (Hash01(day, 1) - 0.5f) * 0.95f) / cols * (1 - 2 * kMilkyMarginU);
-            v = std::clamp(0.5f + MilkyWave(u) + Bell(day, 2) * 0.30f, 0.14f, 0.86f);
+            v = 0.5f + MilkyWave(u) + ((row + 0.5f) / 7 - 0.5f) * 0.56f + (Hash01(day, 2) - 0.5f) * 0.05f;
             return;
         }
         u = kMarginU + (col + 0.5f + (Hash01(day, 1) - 0.5f) * 0.75f) / cols * (1 - 2 * kMarginU);
@@ -239,9 +236,8 @@ bool BandTodayPos(const BandLook& look, int w, int h, float& u, float& v) {
     Grid(look).Pos(look.calendarStart + static_cast<int>(look.calendar.size()) - 1, u, v);
     if (look.milky && w > 0) {
         // 비스듬한 띠는 끝이 화면 밖까지 늘어나 있어서, 마지막 주에 놓인 오늘 별이 화면 가장자리에 걸려
-        // 초신성이 반쯤 잘릴 수 있음. 두께 방향은 가운데 쪽으로 모으고, 길이 방향은 화면 끝에서
+        // 초신성이 반쯤 잘릴 수 있음. 두께 방향(요일)은 그대로 두고, 길이 방향만 화면 끝에서
         // (반경 + 가운데 줄에서 벗어난 만큼: 띠가 기울어 그만큼 끝이 앞당겨짐) 안쪽으로 당김
-        v = 0.5f + (v - 0.5f) * 0.5f;
         const float pad = (0.6f + std::abs(v - 0.5f)) * h;
         u = std::min(u, 1 - kMilkyEnd - pad / w);
     }
@@ -357,6 +353,7 @@ void PaintMilky(const BandLook& look, int w, int h, Canvas& cv) {
         const int day = look.calendarStart + i;
         float u = 0, v = 0;
         grid.Pos(day, u, v);
+        if (i == n - 1) BandTodayPos(look, w, h, u, v);   // 오늘 별은 사건이 터지는 자리와 같게 (끝에 걸리지 않게 당긴 자리)
         const float x = u * w, y = v * h;
         Rgb c = Mix(starBase, Pick(pal, Hash01(day, 3)), 0.35f);
         c = Mix(c, cold, cool * 0.75f);
