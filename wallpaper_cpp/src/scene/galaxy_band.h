@@ -1,6 +1,6 @@
 #pragma once
 // 은하수 띠: 깃허브 잔디 1년치를 작업표시줄 바로 위 얇은 별 띠로 (블랙홀 배경화면의 한 층)
-//   - 하루 = 별 하나. 0 이면 어두운 먼지, 1~4단계(깃허브 잔디와 같은 4분위)면 희미한 별 → 밝은 별 → 성단
+//   - 하루 = 별 하나. 0 이면 어두운 먼지, 1~4단계(깃허브 잔디와 같게 그해 가장 많은 날의 1/4 씩)면 희미한 별 → 밝은 별 → 성단
 //   - 활동이 많은 주 뒤에는 언어 색 성운, 스트릭으로 이어진 날들은 별자리 선, 오래 쉬면 별이 식어 붉고 어두워짐
 //   - 사건: 커밋 = 오늘 별로 떨어지는 유성우, PR 머지 = 초신성 + 성운, 릴리스 = 띠를 가로지르는 혜성, 새 저장소 = 행성
 //
@@ -28,6 +28,8 @@ struct BandLayout {
     // 띠를 그릴 수 있는 곳 (그림판 좌표, 오른쪽·아래 끝 미포함). 비어 있으면 그림판 전체
     //   여러 모니터: 띠 끝을 화면 밖으로 늘린 부분이 옆 모니터에 그려지지 않게 자기 모니터로 자름
     int clipL = 0, clipT = 0, clipR = 0, clipB = 0;
+    // 블랙홀이 가리는 길이 방향 구간 (띠 길이 비율). 비스듬한 띠에서 앞 6개월은 이 앞, 최근 6개월은 이 뒤에 깜. 같으면 없음
+    float gapU0 = 0, gapU1 = 0;
     int FxUnit() const { return unit > 0 ? unit : h; }
     bool HasClip() const { return clipR > clipL && clipB > clipT; }
 };
@@ -38,7 +40,8 @@ struct BandLayout {
 BandLayout MakeBandLayout(int left, int width, int monitorHeight, int workBottom, bool diagonal = false);
 
 // 비스듬한 띠를 두께 방향으로 옮겨 가운데 줄이 (cx, cy) 를 지나게 (블랙홀 바로 뒤로: 아인슈타인 고리)
-void BandThrough(BandLayout& b, float cx, float cy);
+//   holeSize > 0 이면 블랙홀이 가리는 구간(gapU0~gapU1)도 정함
+void BandThrough(BandLayout& b, float cx, float cy, int holeSize = 0);
 
 // 멈춰 있는 그림을 정하는 값 (이 값이 같으면 다시 그리지 않음)
 struct BandLook {
@@ -56,13 +59,15 @@ BandLook MakeBandLook(const GithubState& s, bool milky = false);
 std::vector<int> DemoCalendar(int days, unsigned seed);
 
 // 오늘 별 자리 (띠 안 비율 0~1). w·h 는 띠 크기 (비스듬한 띠에서 화면 끝에 걸리지 않게). 달력이 비었으면 false
-bool BandTodayPos(const BandLook& look, int w, int h, float& u, float& v);
+bool BandTodayPos(const BandLook& look, int w, int h, float& u, float& v, float gap0 = 0, float gap1 = 0);
 
 // BandEffects::Build 에 넘길 값: 띠 길이와 오늘 별 자리 (움직이는 빛 단위)
 void BandFxFrame(const BandLayout& b, const BandLook& look, float& aspect, float& tx, float& ty);
 
 // 멈춰 있는 부분을 w×h 로 그림 (BGRA 8비트, 배경에 '더할' 빛. 검정 = 아무것도 없음)
-void PaintBand(const BandLook& look, int w, int h, uint32_t* out, size_t rowPitchPixels);
+//   gap0~gap1: BandLayout::gapU0~gapU1 (비스듬한 띠에서 블랙홀이 가리는 구간)
+void PaintBand(const BandLook& look, int w, int h, uint32_t* out, size_t rowPitchPixels, float gap0 = 0,
+               float gap1 = 0);
 
 // 띠 그림(src, b.w × b.h)을 b 의 자리·각도대로 돌려서 그림판(cw × ch, BGRA)에 더함 (셰이더의 BandSample 과 같은 섞기)
 //   GPU 셰이더가 띠를 읽지 않는 곳(리눅스 GLES 프로필 GIF)에서 배경 그림에 미리 더해 둘 때 씀

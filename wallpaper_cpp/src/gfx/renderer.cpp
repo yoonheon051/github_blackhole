@@ -376,7 +376,7 @@ void Renderer::SetBandLook(const BandLook& look) {
     for (size_t k = 0; k < bands_.size(); ++k) {
         const BandLayout& b = bands_[k];
         std::vector<uint32_t> px(static_cast<size_t>(b.w) * b.h);
-        PaintBand(look, b.w, b.h, px.data(), static_cast<size_t>(b.w));
+        PaintBand(look, b.w, b.h, px.data(), static_cast<size_t>(b.w), b.gapU0, b.gapU1);
         D3D11_BOX box{0, static_cast<UINT>(bandRow_[k]), 0, static_cast<UINT>(b.w), static_cast<UINT>(bandRow_[k] + b.h), 1};
         gpu_->context()->UpdateSubresource(bandTex_.Get(), 0, &box, px.data(), static_cast<UINT>(b.w * 4), 0);
     }

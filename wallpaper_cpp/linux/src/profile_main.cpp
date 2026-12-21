@@ -180,9 +180,9 @@ bool RenderFrames(const Variant& vr, RgbFrames& out, std::string& err) {
         look = MakeBandLook(vr.gs, true);
         // 그림이 낮고 넓어서 배경화면(모니터 높이 22%)보다 두껍게: 결과 높이의 약 31%
         diag = MakeBandLayout(0, W, static_cast<int>(outH * 1.4f), outH, true);
-        if (einstein) BandThrough(diag, static_cast<float>(hx - ox), static_cast<float>(hy - oy));   // 띠 가운데 줄이 블랙홀 중심을 지나게
+        if (einstein) BandThrough(diag, static_cast<float>(hx - ox), static_cast<float>(hy - oy), size);   // 띠 가운데 줄이 블랙홀 중심을 지나게
         std::vector<uint32_t> local(static_cast<size_t>(diag.w) * diag.h);
-        PaintBand(look, diag.w, diag.h, local.data(), static_cast<size_t>(diag.w));
+        PaintBand(look, diag.w, diag.h, local.data(), static_cast<size_t>(diag.w), diag.gapU0, diag.gapU1);
         BandLayout onCanvas = diag;
         onCanvas.x += ox;
         onCanvas.y += oy;

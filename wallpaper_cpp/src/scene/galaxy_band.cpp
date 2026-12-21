@@ -12,6 +12,7 @@ constexpr float kMarginU = 0.015f;   // 띠 양 끝 여백 (너비 비율)
 // 별은 화면 안쪽에만 둠
 constexpr float kMilkyEnd = 0.06f;
 constexpr float kMilkyMarginU = kMilkyEnd + 0.015f;
+constexpr float kGapHalf = 0.30f;   // 블랙홀이 가리는 구간의 반 길이 (블랙홀 그림 한 변 대비): 그림자 + 아인슈타인 고리
 
 uint64_t SplitMix(uint64_t x) {
     x += 0x9E3779B97F4A7C15ull;
@@ -46,15 +47,34 @@ float MilkyWave(float u) { return 0.04f * std::sin(u * 2 * kPi * 0.8f + 0.9f); }
 struct Grid {
     int weekStart = 0, cols = 1;
     bool milky = false;
-    explicit Grid(const BandLook& look) : milky(look.milky) {
+    float gap0 = 0, gap1 = 0;   // 블랙홀이 가리는 구간 (비스듬한 띠만)
+    explicit Grid(const BandLook& look, float g0 = 0, float g1 = 0) : milky(look.milky) {
+        if (milky && g1 > g0) {
+            gap0 = g0;
+            gap1 = g1;
+        }
         weekStart = look.calendarStart - Weekday(look.calendarStart);
         const int last = look.calendarStart + static_cast<int>(look.calendar.size()) - 1;
         cols = std::max(1, (last - weekStart) / 7 + 1);
     }
+    // 1년 중 위치 t (0 = 처음, 1 = 오늘) → 비스듬한 띠의 길이 방향 자리.
+    //   블랙홀이 가리는 구간이 있으면 앞 반년은 왼쪽 끝 ~ 블랙홀, 최근 반년은 블랙홀 ~ 오른쪽 끝
+    float MilkyU(float t) const {
+        if (gap1 <= gap0) return kMilkyMarginU + t * (1 - 2 * kMilkyMarginU);
+        if (t < 0.5f) return kMilkyMarginU + t * 2 * (gap0 - kMilkyMarginU);
+        return gap1 + (t - 0.5f) * 2 * (1 - kMilkyMarginU - gap1);
+    }
+    // MilkyU 의 반대 (블랙홀 뒤는 반년 지점)
+    float MilkyT(float u) const {
+        if (gap1 <= gap0) return (u - kMilkyMarginU) / (1 - 2 * kMilkyMarginU);
+        if (u <= gap0) return 0.5f * (u - kMilkyMarginU) / (gap0 - kMilkyMarginU);
+        if (u >= gap1) return 0.5f + 0.5f * (u - gap1) / (1 - kMilkyMarginU - gap1);
+        return 0.5f;
+    }
     void Pos(int day, float& u, float& v) const {
         const int col = (day - weekStart) / 7, row = Weekday(day);
         if (milky) {   // 칸 없이 흩뿌리되 잔디처럼: 주 순서대로 길이 방향, 두께 방향은 요일 순서 (위 = 일요일 … 아래 = 토요일)
-            u = kMilkyMarginU + (col + 0.5f + (Hash01(day, 1) - 0.5f) * 0.95f) / cols * (1 - 2 * kMilkyMarginU);
+            u = MilkyU(std::clamp((col + 0.5f + (Hash01(day, 1) - 0.5f) * 0.95f) / cols, 0.0f, 1.0f));
             v = 0.5f + MilkyWave(u) + ((row + 0.5f) / 7 - 0.5f) * 0.56f + (Hash01(day, 2) - 0.5f) * 0.05f;
             return;
         }
@@ -64,19 +84,14 @@ struct Grid {
     }
 };
 
-// 깃허브 잔디처럼: 0 이 아닌 날들의 4분위로 1~4단계
+// 깃허브 잔디와 같게: 그해 가장 많은 날을 4 로 나눈 칸마다 1~4단계 (가장 많은 날이 41 이면 1~10 → 1, 11~20 → 2 …)
 std::vector<int> Levels(const std::vector<int>& cal) {
-    std::vector<int> nz;
-    for (int c : cal) {
-        if (c > 0) nz.push_back(c);
-    }
-    std::sort(nz.begin(), nz.end());
-    auto q = [&](float p) { return nz.empty() ? 0 : nz[static_cast<size_t>(p * (nz.size() - 1))]; };
-    const int q1 = q(0.25f), q2 = q(0.5f), q3 = q(0.75f);
+    int mx = 0;
+    for (int c : cal) mx = std::max(mx, c);
     std::vector<int> lv(cal.size(), 0);
-    for (size_t i = 0; i < cal.size(); ++i) {
+    for (size_t i = 0; i < cal.size() && mx > 0; ++i) {
         const int c = cal[i];
-        lv[i] = c <= 0 ? 0 : c <= q1 ? 1 : c <= q2 ? 2 : c <= q3 ? 3 : 4;
+        lv[i] = c <= 0 ? 0 : std::min(4, (c * 4 + mx - 1) / mx);
     }
     return lv;
 }
@@ -186,18 +201,26 @@ BandLayout MakeBandLayout(int left, int width, int monitorHeight, int workBottom
     return {left, workBottom - gap - h, width, h};
 }
 
-void BandThrough(BandLayout& b, float cx, float cy) {
+void BandThrough(BandLayout& b, float cx, float cy, int holeSize) {
     const float ux = std::cos(b.angle), uy = std::sin(b.angle), nx = -uy, ny = ux;
     const float mx = b.x + nx * b.h * 0.5f, my = b.y + ny * b.h * 0.5f;   // 가운데 줄 위 한 점
     const float off = (cx - mx) * nx + (cy - my) * ny;
     b.x = static_cast<int>(std::lround(b.x + nx * off));
     b.y = static_cast<int>(std::lround(b.y + ny * off));
+    b.gapU0 = b.gapU1 = 0;
+    if (holeSize > 0 && b.w > 0) {   // 블랙홀 중심의 길이 방향 자리 ± 그림자·고리 반지름
+        const float at = ((cx - b.x) * ux + (cy - b.y) * uy) / b.w, half = kGapHalf * holeSize / b.w;
+        if (at - half > kMilkyMarginU + 0.05f && at + half < 1 - kMilkyMarginU - 0.05f) {
+            b.gapU0 = at - half;
+            b.gapU1 = at + half;
+        }
+    }
 }
 
 void BandFxFrame(const BandLayout& b, const BandLook& look, float& aspect, float& tx, float& ty) {
     const float unit = static_cast<float>(b.FxUnit());
     float u = 1, v = 0.5f;
-    BandTodayPos(look, b.w, b.h, u, v);
+    BandTodayPos(look, b.w, b.h, u, v, b.gapU0, b.gapU1);
     aspect = b.w / unit;
     tx = u * b.w / unit;
     ty = v * b.h / unit;
@@ -231,9 +254,9 @@ std::vector<int> DemoCalendar(int days, unsigned seed) {
     return cal;
 }
 
-bool BandTodayPos(const BandLook& look, int w, int h, float& u, float& v) {
+bool BandTodayPos(const BandLook& look, int w, int h, float& u, float& v, float gap0, float gap1) {
     if (look.calendar.empty()) return false;
-    Grid(look).Pos(look.calendarStart + static_cast<int>(look.calendar.size()) - 1, u, v);
+    Grid(look, gap0, gap1).Pos(look.calendarStart + static_cast<int>(look.calendar.size()) - 1, u, v);
     if (look.milky && w > 0) {
         // 비스듬한 띠는 끝이 화면 밖까지 늘어나 있어서, 마지막 주에 놓인 오늘 별이 화면 가장자리에 걸려
         // 초신성이 반쯤 잘릴 수 있음. 두께 방향(요일)은 그대로 두고, 길이 방향만 화면 끝에서
@@ -272,8 +295,8 @@ void StampBand(const BandLayout& b, const uint32_t* src, int cw, int ch, uint32_
 
 namespace {
 // 실제 은하수 모양: 은은한 빛 + 성운 + 흐린 별 무리 + 잔디 별
-void PaintMilky(const BandLook& look, int w, int h, Canvas& cv) {
-    const Grid grid(look);
+void PaintMilky(const BandLook& look, int w, int h, float gap0, float gap1, Canvas& cv) {
+    const Grid grid(look, gap0, gap1);
     const Palette pal = MakePalette(look.langs);
     const float heat = look.heatStep / 20.0f, cool = 1 - heat;
     const float s = h / 224.0f;   // 1080p 띠(두께 238px) 에서 별 크기가 얇은 띠와 비슷하게
@@ -303,10 +326,9 @@ void PaintMilky(const BandLook& look, int w, int h, Canvas& cv) {
         dens[static_cast<size_t>(c)] /= maxD;
         if (dens[static_cast<size_t>(c)] > dens[static_cast<size_t>(peak)]) peak = c;
     }
-    auto uOf = [&](float col) { return kMilkyMarginU + (col + 0.5f) / grid.cols * (1 - 2 * kMilkyMarginU); };
+    auto uOf = [&](float col) { return grid.MilkyU(std::clamp((col + 0.5f) / grid.cols, 0.0f, 1.0f)); };
     auto densAt = [&](float u) {
-        const float c =
-            std::clamp((u - kMilkyMarginU) / (1 - 2 * kMilkyMarginU) * grid.cols - 0.5f, 0.0f, grid.cols - 1.0f);
+        const float c = std::clamp(grid.MilkyT(u) * grid.cols - 0.5f, 0.0f, grid.cols - 1.0f);
         const int a = static_cast<int>(c), b = std::min(a + 1, grid.cols - 1);
         return dens[static_cast<size_t>(a)] + (dens[static_cast<size_t>(b)] - dens[static_cast<size_t>(a)]) * (c - a);
     };
@@ -336,7 +358,7 @@ void PaintMilky(const BandLook& look, int w, int h, Canvas& cv) {
                 h * (0.05f + 0.06f * Hash01(key, 40)), 0.030f * d * dim,
                 Mix(hAlpha, Pick(pal, Hash01(key, 50)), 0.45f));
     }
-    // 3) 흐린 별 무리: 가운데에 몰리고, 활동이 많은 곳·중심부에 더 촘촘
+    // 3) 흐린 별 무리: 가운데에 몰리고, 활동이 많은 곳·중심부에 더 촘촘 (잔디 별보다 어둡게: 1단계 별과 헷갈리지 않게)
     const int nField = w * h / 70;
     for (int i = 0; i < nField; ++i) {
         const float u = U(rng), g = U(rng) + U(rng) + U(rng) - 1.5f, keep = U(rng), a = U(rng), tint = U(rng);
@@ -344,7 +366,7 @@ void PaintMilky(const BandLook& look, int w, int h, Canvas& cv) {
         if (keep > 0.40f + 0.45f * d + 0.25f * bg) continue;
         const float y = h * (0.5f + MilkyWave(u) + g * (0.22f + 0.08f * bg));
         const Rgb c = tint < 0.3f ? Rgb{0.75f, 0.82f, 1.0f} : tint < 0.6f + 0.3f * bg ? warm : Rgb{0.95f, 0.95f, 1.0f};
-        cv.Dot(u * w, y, 0.55f * s, (0.07f + 0.30f * a * a) * dim, c);
+        cv.Dot(u * w, y, 0.55f * s, (0.04f + 0.12f * a * a) * dim, c);
     }
     // 4) 잔디 별
     const Rgb starBase{0.82f, 0.88f, 1.0f}, cold{1.0f, 0.42f, 0.28f};
@@ -357,10 +379,11 @@ void PaintMilky(const BandLook& look, int w, int h, Canvas& cv) {
         const float x = u * w, y = v * h;
         Rgb c = Mix(starBase, Pick(pal, Hash01(day, 3)), 0.35f);
         c = Mix(c, cold, cool * 0.75f);
-        static constexpr float kCore[5] = {0, 0.65f, 0.80f, 0.95f, 1.15f};
-        static constexpr float kAmp[5] = {0, 0.40f, 0.65f, 0.90f, 1.10f};
-        static constexpr float kHaloS[5] = {0, 0, 2.2f, 3.0f, 4.4f};
-        static constexpr float kHaloA[5] = {0, 0, 0.05f, 0.09f, 0.14f};
+        // 잔디가 진할수록 밝고 크게 (1단계도 흐린 별 무리보다 또렷하게)
+        static constexpr float kCore[5] = {0, 1.00f, 1.20f, 1.40f, 1.60f};
+        static constexpr float kAmp[5] = {0, 0.80f, 1.00f, 1.20f, 1.40f};
+        static constexpr float kHaloS[5] = {0, 2.2f, 3.0f, 3.8f, 5.0f};
+        static constexpr float kHaloA[5] = {0, 0.04f, 0.08f, 0.12f, 0.18f};
         const int L = lv[i];
         cv.Dot(x, y, kCore[L] * s, kAmp[L] * dim, c);
         if (kHaloA[L] > 0) cv.Dot(x, y, kHaloS[L] * s, kHaloA[L] * dim, c);
@@ -373,15 +396,15 @@ void PaintMilky(const BandLook& look, int w, int h, Canvas& cv) {
     }
     // 5) 오늘 별: 따뜻한 빛 한 점 (둘레 고리는 없음). 크기는 얇은 띠와 같게
     float tu = 1, tv = 0.5f;
-    BandTodayPos(look, w, h, tu, tv);
+    BandTodayPos(look, w, h, tu, tv, gap0, gap1);
     cv.Dot(tu * w, tv * h, 2.0f * s, 0.25f * dim, {1.0f, 0.92f, 0.75f});
 }
 }  // namespace
 
-void PaintBand(const BandLook& look, int w, int h, uint32_t* out, size_t pitch) {
+void PaintBand(const BandLook& look, int w, int h, uint32_t* out, size_t pitch, float gap0, float gap1) {
     Canvas cv(w, h);
     if (!look.calendar.empty() && look.milky) {
-        PaintMilky(look, w, h, cv);
+        PaintMilky(look, w, h, gap0, gap1, cv);
     } else if (!look.calendar.empty()) {
         const Grid grid(look);
         const Palette pal = MakePalette(look.langs);

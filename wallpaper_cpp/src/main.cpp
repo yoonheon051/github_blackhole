@@ -270,7 +270,7 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
             if (!opt.band) continue;
             bands.push_back(MakeBandLayout(area.left, area.right - area.left, opt.deskH, opt.deskH - opt.taskbar, opt.diagonal));
             if (widths.size() > 1) ClipToMonitor(bands.back(), area);
-            if (opt.FullLens()) BandThrough(bands.back(), holes.back().cx - 0.5f, holes.back().cy - 0.5f);
+            if (opt.FullLens()) BandThrough(bands.back(), holes.back().cx - 0.5f, holes.back().cy - 0.5f, holes.back().size);
         }
         if (state.calendar.empty() || opt.fakeCalendar) {
             const int td = LocalToday(), start = td - ((td + 4) % 7) - 52 * 7;
@@ -488,7 +488,7 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
         if (!win.CreateTopLevel(W, H)) return End::Fail;
         holes.push_back({W / 2, H / 2, static_cast<int>(H * kSizeRatio) / 2 * 2});
         bands.push_back(MakeBandLayout(0, W, H, H - 8, opt.diagonal));
-        if (opt.FullLens()) BandThrough(bands.back(), holes.back().cx - 0.5f, holes.back().cy - 0.5f);
+        if (opt.FullLens()) BandThrough(bands.back(), holes.back().cx - 0.5f, holes.back().cy - 0.5f, holes.back().size);
     } else {
         RECT rc{};
         GetClientRect(host, &rc);
@@ -507,7 +507,7 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
             bands.push_back(MakeBandLayout(area.left, area.right - area.left, mh, workBottom - origin.y, opt.diagonal));
             ClipToMonitor(bands.back(), area);   // 띠 끝이 옆 모니터로 넘어가지 않게 이 모니터 안만
             // 아인슈타인 고리: 띠 가운데 줄이 이 모니터의 블랙홀 중심을 지나게
-            if (opt.FullLens()) BandThrough(bands.back(), holes.back().cx - 0.5f, holes.back().cy - 0.5f);
+            if (opt.FullLens()) BandThrough(bands.back(), holes.back().cx - 0.5f, holes.back().cy - 0.5f, holes.back().size);
         }
         if (!win.CreateChild(host, W, H, opt.layered)) return End::Fail;
     }
