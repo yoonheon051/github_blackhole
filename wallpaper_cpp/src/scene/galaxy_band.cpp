@@ -42,6 +42,20 @@ Rgb Pick(const Palette& pal, float r) {
     return pal.back().color;
 }
 
+// t(0~1)에 해당하는 언어 색: 언어마다 비중만큼 구간을 맡고, 이웃 구간 가운데 사이에서 부드럽게 넘어감 (평균 내지 않음)
+Rgb Blend(const Palette& pal, float t) {
+    if (pal.empty()) return kDefaultTint;
+    float acc = 0, prevMid = 0;
+    Rgb prev = pal.front().color;
+    for (const auto& e : pal) {
+        const float mid = acc + e.weight * 0.5f;
+        if (t <= mid) return mid > prevMid ? Mix(prev, e.color, std::clamp((t - prevMid) / (mid - prevMid), 0.0f, 1.0f)) : e.color;
+        acc += e.weight;
+        prevMid = mid;
+        prev = e.color;
+    }
+    return pal.back().color;
+}
 float MilkyWave(float u) { return 0.04f * std::sin(u * 2 * kPi * 0.8f + 0.9f); }   // 가운데 줄이 완만하게 휨
 
 struct Grid {
@@ -348,15 +362,24 @@ void PaintMilky(const BandLook& look, int w, int h, float gap0, float gap1, Canv
         return dens[static_cast<size_t>(a)] + (dens[static_cast<size_t>(b)] - dens[static_cast<size_t>(a)]) * (c - a);
     };
     const float ub = uOf(static_cast<float>(peak));
-    // 밝고 따뜻한 중심부: 가장 바빴던 때 + 블랙홀 자리 (우리 은하 중심에 블랙홀이 있듯이. 렌즈에 휘어 둘레에 빛 고리가 생김)
+    // 밝은 중심부: 가장 바빴던 때(따뜻한 별빛) + 블랙홀 자리(언어 색. 우리 은하 중심에 블랙홀이 있듯이,
+    // 렌즈에 휘어 둘레에 빛 고리가 생김). 블랙홀 자리는 띠를 따라 언어 색이 차례로 부드럽게 바뀜
     const float uc = 0.5f * (gap0 + gap1);
     const bool core = gap1 > gap0;
-    auto bulge = [&](float u) {
-        const float d = (u - ub) / 0.10f, e = (u - uc) / 0.12f;
-        return std::max(std::exp(-d * d), core ? 0.9f * std::exp(-e * e) : 0.0f);
-    };
+    auto busy = [&](float u) { const float d = (u - ub) / 0.10f; return std::exp(-d * d); };
+    // 블랙홀 자리는 옅고 좁게: 렌즈에 휘어 가는 고리만 생기고 원반 둘레가 뿌옇게 덮이지 않게
+    auto holeCore = [&](float u) { const float e = (u - uc) / 0.05f; return core ? 0.35f * std::exp(-e * e) : 0.0f; };
+    auto bulge = [&](float u) { return std::max(busy(u), holeCore(u)); };
     const Rgb blueWhite = Mix({0.62f, 0.68f, 0.95f}, {0.78f, 0.45f, 0.40f}, cool);
     const Rgb warm = Mix({1.0f, 0.80f, 0.58f}, {0.95f, 0.50f, 0.35f}, cool);
+    // 중심부 색: 따뜻한 별빛과 블랙홀 자리 언어 색을 그 자리에서 더 센 쪽 비중대로
+    auto coreColor = [&](float u) {
+        const float a = busy(u), b = holeCore(u);
+        if (b <= 1e-4f) return warm;
+        const Rgb lang = Mix(Mix(Blend(pal, std::clamp((u - uc) / 0.24f + 0.5f, 0.0f, 1.0f)), {1, 1, 1}, 0.2f),
+                             {0.95f, 0.50f, 0.35f}, 0.6f * cool);
+        return Mix(warm, lang, b / (a + b));
+    };
 
     // 1) 은은한 빛: 넓은 겉빛 + 가운데 빛 (중심부는 더 두껍고 따뜻하게)
     const float step = std::max(w / 140.0f, 4.0f);
@@ -364,7 +387,7 @@ void PaintMilky(const BandLook& look, int w, int h, float gap0, float gap1, Canv
         const float u = x / w, d = densAt(u), bg = bulge(u), cy = h * (0.5f + MilkyWave(u));
         cv.Blob(x, cy, step * 1.6f, h * 0.30f, (0.012f + 0.014f * d) * dim, blueWhite);
         cv.Blob(x, cy, step * 1.4f, h * (0.13f + 0.07f * bg), (0.018f + 0.034f * d + 0.060f * bg) * dim,
-                Mix(blueWhite, warm, bg));
+                Mix(blueWhite, coreColor(u), bg));
     }
     // 2) 성운: 활동이 많은 주에 붉은 수소 구름·언어 색 구름
     std::mt19937 rng(20251214u);
@@ -386,7 +409,7 @@ void PaintMilky(const BandLook& look, int w, int h, float gap0, float gap1, Canv
         const float d = densAt(u), bg = bulge(u);
         if (keep > 0.40f + 0.45f * d + 0.25f * bg) continue;
         const float y = h * (0.5f + MilkyWave(u) + g * (0.22f + 0.08f * bg));
-        const Rgb c = tint < 0.3f ? Rgb{0.75f, 0.82f, 1.0f} : tint < 0.6f + 0.3f * bg ? warm : Rgb{0.95f, 0.95f, 1.0f};
+        const Rgb c = tint < 0.3f ? Rgb{0.75f, 0.82f, 1.0f} : tint < 0.6f + 0.3f * bg ? coreColor(u) : Rgb{0.95f, 0.95f, 1.0f};
         cv.Dot(u * w, y, 0.55f * s, (0.04f + 0.12f * a * a) * dim, c);
     }
     // 4) 잔디 별
