@@ -217,13 +217,28 @@ void BandThrough(BandLayout& b, float cx, float cy, int holeSize) {
     }
 }
 
-void BandFxFrame(const BandLayout& b, const BandLook& look, float& aspect, float& tx, float& ty) {
+BandFrame MakeBandFrame(const BandLayout& b, const BandLook& look) {
+    BandFrame f;
     const float unit = static_cast<float>(b.FxUnit());
     float u = 1, v = 0.5f;
     BandTodayPos(look, b.w, b.h, u, v, b.gapU0, b.gapU1);
-    aspect = b.w / unit;
-    tx = u * b.w / unit;
-    ty = v * b.h / unit;
+    f.aspect = b.w / unit;
+    f.tx = u * b.w / unit;
+    f.ty = v * b.h / unit;
+    f.angle = b.angle;
+    if (look.calendar.empty()) return f;
+    const Grid grid(look, b.gapU0, b.gapU1);
+    const std::vector<int> lv = Levels(look.calendar);
+    const int n = static_cast<int>(look.calendar.size());
+    f.todayLevel = lv.back();
+    for (int i = 0; i < n - 1; ++i) {   // 오늘 별은 숨쉬기로 따로
+        if (lv[i] == 0) continue;
+        const int day = look.calendarStart + i;
+        float su = 0, sv = 0;
+        grid.Pos(day, su, sv);
+        f.stars.push_back({su * b.w / unit, sv * b.h / unit, lv[i], Hash01(day, 80)});
+    }
+    return f;
 }
 
 BandLook MakeBandLook(const GithubState& s, bool milky) {
@@ -545,16 +560,50 @@ BandEffects::Pace BandEffects::Activity(double now) {
         if (it.kind != Kind::Planet || now - it.start < 3.5) return Pace::Fast;
         p = Pace::Slow;
     }
-    return p;
+    return ambient_ ? Pace::Ambient : p;
 }
 
-void BandEffects::Build(double now, float aspect, float tx, float ty, const Palette& pal,
-                        std::vector<FxSplat>& out) const {
+void BandEffects::Build(double now, const BandFrame& f, const Palette& pal, std::vector<FxSplat>& out) const {
     out.clear();
+    const float aspect = f.aspect, tx = f.tx, ty = f.ty;
     auto splat = [&](float x, float y, float sigma, float amp, const Rgb& c) {
         if (amp > 1e-3f) out.push_back({x, y, sigma, amp, c[0], c[1], c[2], 0});
     };
     const Rgb white{1.0f, 0.97f, 0.92f}, ice{0.82f, 0.93f, 1.0f};
+
+    if (ambient_) {
+        // 반짝임: 별마다 정해진 주기(진한 날일수록 짧게) 안의 무작위 때에 1.8초 동안 밝아졌다 돌아옴 (상태 없이 시각만으로 정함)
+        //   1단계 237개면 한 번에 서너 개쯤. 십자 빛은 화면 기준으로 세움 (띠가 기울어 있어도)
+        static constexpr float kPeriod[5] = {0, 120, 40, 25, 15}, kAmp[5] = {0, 0.55f, 0.75f, 0.95f, 1.15f};
+        constexpr float kDur = 1.8f;
+        const float ca = std::cos(-f.angle), sa = std::sin(-f.angle);
+        for (const BandStar& s : f.stars) {
+            const double p = kPeriod[s.level], ph = now + s.seed * p;
+            const double slot = std::floor(ph / p);
+            const float t = static_cast<float>(ph - slot * p) -
+                            Hash01(static_cast<int>(slot), static_cast<int>(s.seed * 1e6f)) * (static_cast<float>(p) - kDur);
+            if (t < 0 || t >= kDur) continue;
+            const float e = std::pow(std::sin(kPi * t / kDur), 2.0f), a = kAmp[s.level] * e;
+            const Rgb c = Mix(white, Pick(pal, s.seed), 0.3f);
+            splat(s.x, s.y, 0.018f, 0.9f * a, white);
+            splat(s.x, s.y, 0.05f, 0.12f * a, c);
+            const float len = 0.06f + 0.03f * s.level;
+            for (int arm = 0; arm < 4; ++arm) {
+                const float dx = arm == 0 ? ca : arm == 1 ? -ca : arm == 2 ? -sa : sa;
+                const float dy = arm == 0 ? sa : arm == 1 ? -sa : arm == 2 ? ca : -ca;
+                for (int k = 1; k <= 5; ++k) {
+                    const float d = len * k / 5;
+                    splat(s.x + dx * d, s.y + dy * d, 0.008f, 0.35f * a * (1 - k / 6.0f), c);
+                }
+            }
+        }
+        // 오늘 별 숨쉬기: 4초에 한 번 천천히. 오늘 잔디가 진할수록 밝게 (아직 없어도 희미하게 자리는 보임)
+        const float breath = 0.5f - 0.5f * std::cos(2 * kPi * static_cast<float>(std::fmod(now, 4.0)) / 4);
+        const float lvAmp = 0.35f + 0.2f * f.todayLevel;
+        const Rgb warm{1.0f, 0.90f, 0.70f};
+        splat(tx, ty, 0.022f, (0.25f + 0.75f * breath) * lvAmp * 1.4f, white);
+        splat(tx, ty, 0.07f + 0.03f * breath, (0.08f + 0.22f * breath) * lvAmp, warm);
+    }
 
     for (const auto& it : items_) {
         const float t = static_cast<float>(now - it.start);

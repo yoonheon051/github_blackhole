@@ -74,30 +74,55 @@ RECT BandClip(const BandLayout& b, int cw, int ch) {
 
 // 띠의 움직이는 빛 점들이 덮는 곳 (band.hlsl 과 같은 계산, 띠를 그릴 수 있는 곳 밖은 자름). 없으면 빈 사각형
 constexpr float kSplatReach = 3.0f;   // band.hlsl 의 REACH
-RECT SplatBounds(const BandLayout& b, const std::vector<FxSplat>& splats, size_t n, int cw, int ch) {
-    const float u = static_cast<float>(b.FxUnit()), c = std::cos(b.angle), s = std::sin(b.angle);
-    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
-    for (size_t i = 0; i < n; ++i) {
-        const FxSplat& p = splats[i];
-        const float lx = p.x * u, ly = p.y * u;
-        const float X = b.x + lx * c - ly * s, Y = b.y + lx * s + ly * c, r = kSplatReach * p.sigma * u + 1;
-        x0 = std::min(x0, X - r);
-        y0 = std::min(y0, Y - r);
-        x1 = std::max(x1, X + r);
-        y1 = std::max(y1, Y + r);
-    }
-    if (x1 < x0) return {0, 0, 0, 0};
-    const RECT clip = BandClip(b, cw, ch);
-    RECT r{std::max(clip.left, static_cast<LONG>(std::floor(x0))), std::max(clip.top, static_cast<LONG>(std::floor(y0))),
-           std::min(clip.right, static_cast<LONG>(std::ceil(x1))), std::min(clip.bottom, static_cast<LONG>(std::ceil(y1)))};
-    if (r.right <= r.left || r.bottom <= r.top) return {0, 0, 0, 0};
-    return r;
-}
 bool Empty(const RECT& r) { return r.right <= r.left || r.bottom <= r.top; }
 RECT Union(const RECT& a, const RECT& b) {
     if (Empty(a)) return b;
     if (Empty(b)) return a;
     return {std::min(a.left, b.left), std::min(a.top, b.top), std::max(a.right, b.right), std::max(a.bottom, b.bottom)};
+}
+// 겹치거나 가까운(kNear px 안) 사각형을 합침. 너무 많으면 하나로 (다시 그리는 횟수가 늘지 않게)
+std::vector<RECT> MergeRects(std::vector<RECT> rs) {
+    constexpr LONG kNear = 8;
+    constexpr size_t kMaxRects = 24;
+    std::erase_if(rs, [](const RECT& r) { return Empty(r); });
+    for (bool merged = true; merged;) {
+        merged = false;
+        for (size_t i = 0; i < rs.size() && !merged; ++i) {
+            for (size_t j = i + 1; j < rs.size(); ++j) {
+                const RECT& a = rs[i];
+                const RECT& b = rs[j];
+                if (a.left - kNear < b.right && b.left - kNear < a.right && a.top - kNear < b.bottom && b.top - kNear < a.bottom) {
+                    rs[i] = Union(a, b);
+                    rs.erase(rs.begin() + static_cast<std::ptrdiff_t>(j));
+                    merged = true;
+                    break;
+                }
+            }
+        }
+    }
+    if (rs.size() > kMaxRects) {
+        RECT all{0, 0, 0, 0};
+        for (const RECT& r : rs) all = Union(all, r);
+        rs.assign(1, all);
+    }
+    return rs;
+}
+// 빛 점들이 덮는 곳 (그림판 좌표, 이 띠의 모니터로 자름). 떨어진 무리는 따로
+std::vector<RECT> SplatRects(const BandLayout& b, const std::vector<FxSplat>& splats, size_t n, int cw, int ch) {
+    const float u = static_cast<float>(b.FxUnit()), c = std::cos(b.angle), s = std::sin(b.angle);
+    const RECT clip = BandClip(b, cw, ch);
+    std::vector<RECT> rs;
+    rs.reserve(n);
+    for (size_t i = 0; i < n; ++i) {
+        const FxSplat& p = splats[i];
+        const float lx = p.x * u, ly = p.y * u;
+        const float X = b.x + lx * c - ly * s, Y = b.y + lx * s + ly * c, r = kSplatReach * p.sigma * u + 1;
+        rs.push_back({std::max(clip.left, static_cast<LONG>(std::floor(X - r))),
+                      std::max(clip.top, static_cast<LONG>(std::floor(Y - r))),
+                      std::min(clip.right, static_cast<LONG>(std::ceil(X + r))),
+                      std::min(clip.bottom, static_cast<LONG>(std::ceil(Y + r)))});
+    }
+    return MergeRects(std::move(rs));
 }
 D3D11_VIEWPORT RectViewport(const RECT& r) {
     return {static_cast<float>(r.left), static_cast<float>(r.top), static_cast<float>(r.right - r.left),
@@ -365,8 +390,8 @@ bool Renderer::CreateBand() {
     if (FAILED(hr)) LogHr(L"은하수 띠 준비", hr);
     bandFirst_.assign(bands_.size(), 0);
     bandCount_.assign(bands_.size(), 0);
-    bandPrev_.assign(bands_.size(), RECT{0, 0, 0, 0});
-    bandDirty_.assign(bands_.size(), RECT{0, 0, 0, 0});
+    bandPrev_.assign(bands_.size(), {});
+    bandDirty_.assign(bands_.size(), {});
     return SUCCEEDED(hr);
 }
 
@@ -408,7 +433,7 @@ void Renderer::SetBandEffects(const std::vector<std::vector<FxSplat>>& perBandIn
         std::fill(bandCount_.begin(), bandCount_.end(), 0u);
         for (size_t k = 0; k < bands_.size(); ++k) {   // 지난번 빛 점만 지움
             bandDirty_[k] = bandPrev_[k];
-            bandPrev_[k] = {0, 0, 0, 0};
+            bandPrev_[k].clear();
         }
         return;
     }
@@ -421,9 +446,12 @@ void Renderer::SetBandEffects(const std::vector<std::vector<FxSplat>>& perBandIn
     // 다시 그릴 곳: 지난번 빛 점 자리(지우기) + 이번 빛 점 자리. 자리 잡은 행성만 있을 때는 작은 사각형 하나라 가벼움
     const int cw = static_cast<int>(gpu_->width()), ch = static_cast<int>(gpu_->height());
     for (size_t k = 0; k < bands_.size(); ++k) {
-        const RECT cur = k < perBand.size() ? SplatBounds(bands_[k], perBand[k], bandCount_[k], cw, ch) : RECT{0, 0, 0, 0};
-        bandDirty_[k] = Union(bandPrev_[k], cur);
-        bandPrev_[k] = cur;
+        std::vector<RECT> cur = k < perBand.size() ? SplatRects(bands_[k], perBand[k], bandCount_[k], cw, ch)
+                                                   : std::vector<RECT>{};
+        std::vector<RECT> both = bandPrev_[k];
+        both.insert(both.end(), cur.begin(), cur.end());
+        bandDirty_[k] = MergeRects(std::move(both));
+        bandPrev_[k] = std::move(cur);
     }
 }
 
@@ -566,10 +594,12 @@ std::vector<RECT> Renderer::Draw(double tw, const std::vector<bool>& visible) {
         ctx->PSSetShaderResources(4, 1, &bg);
         ctx->PSSetShader(bgPs_.Get(), nullptr, 0);
         for (size_t k = 0; k < bands_.size(); ++k) {
-            if (!bandVisible(k) || Empty(bandDirty_[k])) continue;
-            const D3D11_VIEWPORT vp = RectViewport(bandDirty_[k]);
-            ctx->RSSetViewports(1, &vp);
-            ctx->Draw(3, 0);
+            if (!bandVisible(k)) continue;
+            for (const RECT& r : bandDirty_[k]) {
+                const D3D11_VIEWPORT vp = RectViewport(r);
+                ctx->RSSetViewports(1, &vp);
+                ctx->Draw(3, 0);
+            }
         }
     }
 
@@ -640,7 +670,7 @@ std::vector<RECT> Renderer::Draw(double tw, const std::vector<bool>& visible) {
         ctx->OMSetBlendState(addBlend_.Get(), nullptr, 0xFFFFFFFF);
         const int cw = static_cast<int>(gpu_->width()), ch = static_cast<int>(gpu_->height());
         for (size_t k = 0; k < bands_.size(); ++k) {
-            if (!bandVisible(k) || Empty(bandDirty_[k])) continue;
+            if (!bandVisible(k) || bandDirty_[k].empty()) continue;
             const BandLayout& b = bands_[k];
             if (bandCount_[k] > 0) {
                 // 뷰포트 = 이 띠의 모니터: 옆 모니터로 넘어가는 빛은 잘림. 좌표는 뷰포트 왼쪽 위 기준으로
@@ -658,7 +688,7 @@ std::vector<RECT> Renderer::Draw(double tw, const std::vector<bool>& visible) {
                 ctx->RSSetViewports(1, &vp);
                 ctx->DrawInstanced(4, bandCount_[k], 0, 0);
             }
-            dirty.push_back(bandDirty_[k]);
+            dirty.insert(dirty.end(), bandDirty_[k].begin(), bandDirty_[k].end());
         }
         bandRedraw_ = false;
     }

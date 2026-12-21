@@ -126,7 +126,8 @@ private:
     ComPtr<ID3D11Buffer> bandBuf_, bandCb_;
     ComPtr<ID3D11ShaderResourceView> bandFxSrv_;
     std::vector<UINT> bandFirst_, bandCount_;
-    std::vector<RECT> bandPrev_, bandDirty_;   // 띠마다 지난번 빛 점 자리, 이번에 다시 그릴 곳
+    // 띠마다 지난번 빛 점 자리, 이번에 다시 그릴 곳. 멀리 떨어진 빛 점(반짝임·오늘 별)은 따로따로 작은 사각형으로
+    std::vector<std::vector<RECT>> bandPrev_, bandDirty_;
     bool bandRedraw_ = false;
 };
 

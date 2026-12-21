@@ -3,6 +3,7 @@
 //   - 하루 = 별 하나. 0 이면 어두운 먼지, 1~4단계(깃허브 잔디와 같게 그해 가장 많은 날의 1/4 씩)면 희미한 별 → 밝은 별 → 성단
 //   - 활동이 많은 주 뒤에는 언어 색 성운, 스트릭으로 이어진 날들은 별자리 선, 오래 쉬면 별이 식어 붉고 어두워짐
 //   - 사건: 커밋 = 오늘 별로 떨어지는 유성우, PR 머지 = 초신성 + 성운, 릴리스 = 띠를 가로지르는 혜성, 새 저장소 = 행성
+//   - 평소: 잔디 별 몇 개가 가끔 반짝이고(진한 날일수록 자주·밝게), 오늘 별이 천천히 숨쉼
 //
 // 가볍게: 멈춰 있는 부분(별·성운·별자리)은 깃허브 값이 바뀔 때만(많아야 15분에 한 번) CPU 로 한 번 그려서
 // 배경 텍스처 옆에 올려 두고, 셰이더가 배경과 같이 읽음 (매 프레임 비용 0). 움직이는 부분(사건)만 빛 점으로 GPU 가 더함.
@@ -61,8 +62,20 @@ std::vector<int> DemoCalendar(int days, unsigned seed);
 // 오늘 별 자리 (띠 안 비율 0~1). w·h 는 띠 크기 (비스듬한 띠에서 화면 끝에 걸리지 않게). 달력이 비었으면 false
 bool BandTodayPos(const BandLook& look, int w, int h, float& u, float& v, float gap0 = 0, float gap1 = 0);
 
-// BandEffects::Build 에 넘길 값: 띠 길이와 오늘 별 자리 (움직이는 빛 단위)
-void BandFxFrame(const BandLayout& b, const BandLook& look, float& aspect, float& tx, float& ty);
+// BandEffects::Build 에 넘길 값 (움직이는 빛 단위). 띠 자리나 잔디가 바뀔 때만 다시 구하면 됨
+struct BandStar {
+    float x, y;       // 잔디 별 자리
+    int level;        // 잔디 단계 1~4
+    float seed;       // 별마다 다른 값 (0~1): 반짝이는 때·색
+};
+struct BandFrame {
+    float aspect = 1;          // 띠 너비/높이
+    float tx = 0, ty = 0;      // 오늘 별
+    int todayLevel = 0;        // 오늘 잔디 단계 0~4
+    float angle = 0;           // 띠 각도 (반짝임 십자 빛을 화면 기준으로 세우려고)
+    std::vector<BandStar> stars;
+};
+BandFrame MakeBandFrame(const BandLayout& b, const BandLook& look);
 
 // 멈춰 있는 부분을 w×h 로 그림 (BGRA 8비트, 배경에 '더할' 빛. 검정 = 아무것도 없음)
 //   gap0~gap1: BandLayout::gapU0~gapU1 (비스듬한 띠에서 블랙홀이 가리는 구간)
@@ -78,14 +91,16 @@ void StampBand(const BandLayout& b, const uint32_t* src, int cw, int ch, uint32_
 constexpr float kBandFxAbove = 1.0f;
 class BandEffects {
 public:
-    enum class Pace { None, Slow, Fast };   // Slow: 자리 잡은 행성뿐 (초당 10번만 다시 그려도 됨)
+    // Slow: 자리 잡은 행성뿐 (초당 10번), Ambient: 반짝임·숨쉬기뿐 (초당 15번이면 충분), Fast: 사건 (매 프레임)
+    enum class Pace { None, Slow, Ambient, Fast };
 
     void Trigger(const std::string& kind, int n, double now);
     void Clear() { items_.clear(); }
+    // 평소 움직임(반짝임·오늘 별 숨쉬기)을 켜고 끔. 켜져 있으면 적어도 Ambient (빛 점 자리만 다시 그리니 가벼움)
+    void SetAmbient(bool on) { ambient_ = on; }
     Pace Activity(double now);   // 끝난 효과는 여기서 지움
 
-    // aspect: 띠 너비/높이, (tx, ty): 오늘 별 (띠 높이 단위)
-    void Build(double now, float aspect, float tx, float ty, const Palette& pal, std::vector<FxSplat>& out) const;
+    void Build(double now, const BandFrame& f, const Palette& pal, std::vector<FxSplat>& out) const;
 
 private:
     enum class Kind { Meteor, Nova, Comet, Planet };
@@ -95,6 +110,7 @@ private:
         float p0, p1, p2;   // 효과마다 다른 무작위 값 (0~1)
     };
     std::vector<Item> items_;
+    bool ambient_ = false;
     std::mt19937 rng_{std::random_device{}()};
 };
 

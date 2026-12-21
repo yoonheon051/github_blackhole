@@ -21,6 +21,7 @@
 //       [--fx commit:3,merge:1] [--today N]   0초에 사건을 일으키고 t 초 뒤 효과까지 그림
 //   --snapshot a.bmp --desktop 1920x1080 [--taskbar 48] [--t 2] [--fx merge:1] [--fake-calendar]
 //       바탕화면 전체(배경 + 블랙홀 + 작업표시줄 위 은하수 띠)를 BMP 로 (띠 확인용. 달력이 없으면 가짜 잔디)
+//       [--frames N [--frame-fps 15]]   t 초부터 N 장을 a_000.bmp, a_001.bmp … 로 (띠 반짝임 같은 움직임 확인용)
 //       [--monitors 2 | --monitors 1920,2560]   바탕화면을 가로로 모니터 N 개(같은 너비) 또는 적은 너비들로 나눠 그림 (여러 모니터 확인용)
 //   --no-band         은하수 띠를 그리지 않음
 //   --flat-band       은하수 띠를 비스듬한 은하수 대신 작업표시줄 위 얇은 띠로
@@ -84,6 +85,8 @@ struct Options {
     std::wstring snapPath;   // --snapshot
     int snapSize = 864;
     double snapT = 1.3;
+    int snapFrames = 1;          // --frames
+    double frameFps = 15;        // --frame-fps
     bool snapBlack = false;
     std::string snapFx;          // --fx kind:n,...
     int deskW = 0, deskH = 0;    // --desktop WxH (바탕화면 전체 스냅숏)
@@ -144,6 +147,8 @@ Options ParseOptions() {
         else if (a == L"--snapshot") o.snapPath = next();
         else if (a == L"--size") o.snapSize = std::max(16, _wtoi(next()) / 2 * 2);
         else if (a == L"--t") o.snapT = _wtof(next());
+        else if (a == L"--frames") o.snapFrames = std::clamp(_wtoi(next()), 1, 2000);
+        else if (a == L"--frame-fps") o.frameFps = std::max(1.0, _wtof(next()));
         else if (a == L"--black") o.snapBlack = true;
         else if (a == L"--fx") o.snapFx = Narrow(next());
         else if (a == L"--desktop") {
@@ -284,8 +289,17 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
     if (!r.Init(gpu, holes, params, opt.snapBlack, bands)) return 1;
     const BandLook look = MakeBandLook(state, opt.diagonal);
     r.SetBandLook(look);
-    if (!bands.empty()) {   // 띠의 움직이는 빛: 0초에 사건 → t 초 모습
-        BandEffects bfx;
+    BandEffects bfx;   // 띠의 움직이는 빛: 0초에 사건 → t 초 모습 (평소 반짝임·오늘 별 숨쉬기 포함)
+    std::vector<BandFrame> frames;
+    std::vector<std::vector<FxSplat>> per(bands.size());
+    auto buildBand = [&](double t) {
+        bfx.Activity(t);
+        for (size_t k = 0; k < bands.size(); ++k) bfx.Build(t, frames[k], scene.params.palette, per[k]);
+        r.SetBandEffects(per, true);
+    };
+    if (!bands.empty()) {
+        bfx.SetAmbient(true);
+        for (const auto& b : bands) frames.push_back(MakeBandFrame(b, look));
         size_t pos = 0;
         while (pos < opt.snapFx.size()) {
             size_t end = opt.snapFx.find(',', pos);
@@ -295,14 +309,7 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
             bfx.Trigger(item.substr(0, colon), colon == std::string::npos ? 1 : std::atoi(item.c_str() + colon + 1), 0.0);
             pos = end + 1;
         }
-        std::vector<std::vector<FxSplat>> per(bands.size());
-        bfx.Activity(opt.snapT);
-        for (size_t k = 0; k < bands.size(); ++k) {
-            float aspect = 1, tx = 0, ty = 0;
-            BandFxFrame(bands[k], look, aspect, tx, ty);
-            bfx.Build(opt.snapT, aspect, tx, ty, scene.params.palette, per[k]);
-        }
-        r.SetBandEffects(per, true);
+        buildBand(opt.snapT);
         Log(L"스냅숏 띠: %dx%d (y %d), 띠 %zu개, 빛 점 %zu개", bands[0].w, bands[0].h, bands[0].y, bands.size(), per[0].size());
     }
     if (!opt.snapFx.empty() || opt.today > 0) {
@@ -326,27 +333,45 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
         r.SetEffects(splats, glow);
         Log(L"스냅숏 효과: 빛 점 %zu개, 플레어 빛 %.3f", splats.size(), glow[0]);
     }
-    r.Draw(opt.snapT * phys::SPIN_SPEED, std::vector<bool>(holes.size(), true));
-    std::vector<uint32_t> px;
-    if (!gpu.Readback(px)) return 1;
-
-    BITMAPFILEHEADER fh{};
+    auto save = [&](const std::wstring& path) {
+        std::vector<uint32_t> px;
+        if (!gpu.Readback(px)) return false;
+        BITMAPFILEHEADER fh{};
     BITMAPINFOHEADER ih{sizeof(ih)};
-    ih.biWidth = static_cast<LONG>(sw);
-    ih.biHeight = -static_cast<LONG>(sh);   // 위에서 아래
-    ih.biPlanes = 1;
-    ih.biBitCount = 32;
-    fh.bfType = 0x4D42;
-    fh.bfOffBits = sizeof(fh) + sizeof(ih);
-    fh.bfSize = fh.bfOffBits + static_cast<DWORD>(px.size() * 4);
-    HANDLE f = CreateFileW(opt.snapPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return 1;
-    DWORD w = 0;
-    WriteFile(f, &fh, sizeof(fh), &w, nullptr);
-    WriteFile(f, &ih, sizeof(ih), &w, nullptr);
-    WriteFile(f, px.data(), static_cast<DWORD>(px.size() * 4), &w, nullptr);
-    CloseHandle(f);
-    Log(L"스냅숏 저장: %s", opt.snapPath.c_str());
+        ih.biWidth = static_cast<LONG>(sw);
+        ih.biHeight = -static_cast<LONG>(sh);   // 위에서 아래
+        ih.biPlanes = 1;
+        ih.biBitCount = 32;
+        fh.bfType = 0x4D42;
+        fh.bfOffBits = sizeof(fh) + sizeof(ih);
+        fh.bfSize = fh.bfOffBits + static_cast<DWORD>(px.size() * 4);
+        HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+        if (f == INVALID_HANDLE_VALUE) return false;
+        DWORD w = 0;
+        WriteFile(f, &fh, sizeof(fh), &w, nullptr);
+        WriteFile(f, &ih, sizeof(ih), &w, nullptr);
+        WriteFile(f, px.data(), static_cast<DWORD>(px.size() * 4), &w, nullptr);
+        CloseHandle(f);
+        return true;
+    };
+    if (opt.snapFrames <= 1) {
+        r.Draw(opt.snapT * phys::SPIN_SPEED, std::vector<bool>(holes.size(), true));
+        if (!save(opt.snapPath)) return 1;
+        Log(L"스냅숏 저장: %s", opt.snapPath.c_str());
+        return 0;
+    }
+    // 여러 장: 두 번째부터는 실제 배경화면처럼 바뀐 곳(블랙홀 정사각형·띠 빛 점 자리)만 다시 그림 → 지우기도 같이 확인됨
+    const size_t dot = opt.snapPath.find_last_of(L'.');
+    const std::wstring stem = opt.snapPath.substr(0, dot), ext = dot == std::wstring::npos ? L".bmp" : opt.snapPath.substr(dot);
+    for (int i = 0; i < opt.snapFrames; ++i) {
+        const double t = opt.snapT + i / opt.frameFps;
+        if (i > 0 && !bands.empty()) buildBand(t);
+        r.Draw(t * phys::SPIN_SPEED, std::vector<bool>(holes.size(), true));
+        wchar_t num[16];
+        std::swprintf(num, 16, L"_%03d", i);
+        if (!save(stem + num + ext)) return 1;
+    }
+    Log(L"스냅숏 %d장 저장: %s_000%s …", opt.snapFrames, stem.c_str(), ext.c_str());
 
     return 0;
 }
@@ -529,6 +554,8 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
     }
     BandLook bandLook = MakeBandLook(lv.state, opt.diagonal);
     renderer.SetBandLook(bandLook);
+    std::vector<BandFrame> bandFrames;   // 잔디 별 자리·오늘 별 (잔디가 바뀔 때만 다시 구함)
+    for (const auto& b : bands) bandFrames.push_back(MakeBandFrame(b, bandLook));
     double lastBandDraw = -1;
     bool bandWasActive = false;
     std::vector<std::vector<FxSplat>> bandSplats(bands.size());
@@ -626,6 +653,7 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
             if (!(look == bandLook)) {
                 bandLook = std::move(look);
                 renderer.SetBandLook(bandLook);
+                for (size_t k = 0; k < bands.size(); ++k) bandFrames[k] = MakeBandFrame(bands[k], bandLook);
                 staticDrawn = false;
             }
         }   // 가려져 있어도 색·회전·열기는 같이 따라감
@@ -661,7 +689,9 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
             lv.pending.clear();
             lv.fx.Clear();
             lv.bandFx.Clear();
+            lv.bandFx.SetAmbient(false);
         } else {
+            lv.bandFx.SetAmbient(true);   // 잔디 별 반짝임·오늘 별 숨쉬기
             for (const auto& e : lv.pending) {
                 lv.fx.Trigger(e.kind, e.n, now);
                 lv.bandFx.Trigger(e.kind, e.n, now);
@@ -680,18 +710,16 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
         for (float& c : fxTint) c *= ctrl.dim();
         lv.fx.Build(now, renderer.bakedScale(), fxTint, fxSplats, fxGlow);   // 효과가 없으면 빈 목록
         renderer.SetEffects(fxSplats, fxGlow);
-        // 은하수 띠: 사건이 있으면 매 프레임, 자리 잡은 행성만 있으면 초당 10번, 아무것도 없으면 그리지 않음 (끝난 직후 한 번은 지움)
+        // 은하수 띠: 사건이 있으면 매 프레임, 반짝임·숨쉬기뿐이면 초당 15번, 자리 잡은 행성만 있으면 초당 10번 (빛 점 자리만),
+        //   아무것도 없으면(정지 그림 단계) 그리지 않음 (끝난 직후 한 번은 지움)
         if (!bands.empty()) {
             const BandEffects::Pace pace = lv.bandFx.Activity(now);
             const bool redraw = pace == BandEffects::Pace::Fast ||
                                 (pace == BandEffects::Pace::Slow && now - lastBandDraw >= 0.1) ||
+                                (pace == BandEffects::Pace::Ambient && now - lastBandDraw >= 1.0 / 15) ||
                                 (pace == BandEffects::Pace::None && bandWasActive);
             if (redraw) {
-                for (size_t k = 0; k < bands.size(); ++k) {
-                    float aspect = 1, tx = 0, ty = 0;
-                    BandFxFrame(bands[k], bandLook, aspect, tx, ty);
-                    lv.bandFx.Build(now, aspect, tx, ty, ctrl.palette(), bandSplats[k]);
-                }
+                for (size_t k = 0; k < bands.size(); ++k) lv.bandFx.Build(now, bandFrames[k], ctrl.palette(), bandSplats[k]);
                 lastBandDraw = now;
             }
             bandWasActive = pace != BandEffects::Pace::None;
