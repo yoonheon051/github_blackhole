@@ -312,9 +312,13 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
         buildBand(opt.snapT);
         Log(L"스냅숏 띠: %dx%d (y %d), 띠 %zu개, 빛 점 %zu개", bands[0].w, bands[0].h, bands[0].y, bands.size(), per[0].size());
     }
-    if (!opt.snapFx.empty() || opt.today > 0) {
+    HoleEffects fx;
+    Rgb fxTint = PaletteAverage(scene.params.palette);
+    for (float& c : fxTint) c *= scene.params.dim;
+    fx.SetSStars(SStarsFromRepos(state.repos));   // 저장소마다 블랙홀 둘레를 도는 S별
+    const bool holeFx = !opt.snapFx.empty() || opt.today > 0 || fx.Active();
+    if (holeFx) {
         // 0초에 사건 → t 초까지 30fps 로 진행한 효과
-        HoleEffects fx;
         fx.SetAmbient(std::max(opt.today, 0), 0.0);
         size_t pos = 0;
         while (pos < opt.snapFx.size()) {
@@ -326,10 +330,9 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
             fx.Trigger(item.substr(0, colon), count, 0.0);
             pos = end + 1;
         }
-        Rgb tint = PaletteAverage(scene.params.palette), glow{};
-        for (float& c : tint) c *= scene.params.dim;
+        Rgb glow{};
         std::vector<FxSplat> splats;
-        for (int k = 0; k / 30.0 <= opt.snapT + 1e-6; ++k) fx.Build(k / 30.0, scene.params.scale, tint, splats, glow);
+        for (int k = 0; k / 30.0 <= opt.snapT + 1e-6; ++k) fx.Build(k / 30.0, scene.params.scale, fxTint, splats, glow);
         r.SetEffects(splats, glow);
         Log(L"스냅숏 효과: 빛 점 %zu개, 플레어 빛 %.3f", splats.size(), glow[0]);
     }
@@ -366,6 +369,12 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
     for (int i = 0; i < opt.snapFrames; ++i) {
         const double t = opt.snapT + i / opt.frameFps;
         if (i > 0 && !bands.empty()) buildBand(t);
+        if (i > 0 && holeFx) {
+            Rgb glow{};
+            std::vector<FxSplat> splats;
+            fx.Build(t, scene.params.scale, fxTint, splats, glow);
+            r.SetEffects(splats, glow);
+        }
         r.Draw(t * phys::SPIN_SPEED, std::vector<bool>(holes.size(), true));
         wchar_t num[16];
         std::swprintf(num, 16, L"_%03d", i);
@@ -478,6 +487,7 @@ void PollState(Live& lv, double now) {
     if (changed) Log(L"상태 바뀜: %s", Describe(s).c_str());
     if (s.error != lv.lastError) Log(L"깃허브: %s", s.error.empty() ? L"다시 잘 됨" : Widen(s.error).c_str());
     lv.lastError = s.error;
+    if (s.repos != lv.state.repos) lv.fx.SetSStars(SStarsFromRepos(s.repos));
     lv.state = std::move(s);
     lv.ctrl->SetTargets(TargetsFromState(lv.state));
 }
@@ -748,6 +758,7 @@ int Run() {
     const Options& opt = lv.opt;
 
     lv.state = InitialState(opt);
+    lv.fx.SetSStars(SStarsFromRepos(lv.state.repos));
     const HoleTargets targets = TargetsFromState(lv.state);
     lv.ctrl = std::make_unique<HoleController>(targets);
     lv.bakedScale = targets.scale;

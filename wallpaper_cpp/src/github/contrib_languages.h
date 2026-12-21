@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "common/json.h"
+#include "scene/github_state.h"
 
 namespace bh {
 
@@ -21,5 +22,7 @@ extern const std::string kContribLanguagesQuery;
 
 // data.viewer.contributionsCollection → {언어, contribution 수} (처음 나온 순서). 주 언어가 없는 저장소는 뺌
 std::vector<std::pair<std::string, double>> ContributionLanguageScores(const json::Value& collection);
+// 같은 응답 → 저장소별 contribution (많은 순, 최대 kMaxRepos 개). S별 궤도에 씀
+std::vector<RepoActivity> ContributionRepoScores(const json::Value& collection);
 
 }  // namespace bh

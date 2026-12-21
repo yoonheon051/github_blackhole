@@ -43,6 +43,13 @@ std::optional<GithubState> FromValue(const std::optional<json::Value>& v) {
             }
         }
     }
+    if (const json::Value* rp = v->Get("repos"); rp && rp->type == json::Value::Type::Array) {
+        for (const auto& r : rp->arr) {
+            const double n = r.Num("n", 0);
+            RepoActivity a{r.Str("name"), r.Str("lang"), std::isfinite(n) ? static_cast<int>(std::clamp(n, 0.0, 1e6)) : 0};
+            if (!a.name.empty() && a.n > 0 && s.repos.size() < kMaxRepos) s.repos.push_back(std::move(a));
+        }
+    }
     if (const json::Value* ev = v->Get("events"); ev && ev->type == json::Value::Type::Array) {
         for (const auto& e : ev->arr) {
             GithubEvent g;

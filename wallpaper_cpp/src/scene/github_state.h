@@ -13,6 +13,15 @@ struct GithubEvent {
     int n = 1;              // 몇 개
 };
 
+// 최근 7일 동안 contribution 을 남긴 저장소 하나 (블랙홀 둘레를 도는 S별 하나)
+struct RepoActivity {
+    std::string name;   // owner/repo
+    std::string lang;   // 주 언어 (없으면 빈 값)
+    int n = 0;          // contribution 수
+    bool operator==(const RepoActivity& o) const { return name == o.name && lang == o.lang && n == o.n; }
+};
+constexpr size_t kMaxRepos = 8;
+
 struct GithubState {
     LangShares langs;
     int contrib = 0;        // 최근 7일 contribution
@@ -26,6 +35,7 @@ struct GithubState {
     // 잔디 1년치 (은하수 띠). calendar[i] = calendarStart + i 일의 contribution. 비어 있으면 아직 모름
     int calendarStart = 0;  // 1970-01-01 부터 센 날 수
     std::vector<int> calendar;
+    std::vector<RepoActivity> repos;   // 최근 7일 저장소별 contribution (많은 순). 비어 있으면 아직 모름
 };
 
 }  // namespace bh

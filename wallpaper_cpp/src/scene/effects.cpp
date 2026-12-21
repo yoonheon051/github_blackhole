@@ -118,6 +118,97 @@ HoleEffects::Ambient HoleEffects::NewAmbient(double now, bool fresh) {
     return a;
 }
 
+std::vector<HoleEffects::SStarSpec> SStarsFromRepos(const std::vector<RepoActivity>& repos) {
+    // 저장소 하나 = S별 하나. 색 = 저장소 주 언어 색, 크기·밝기 = 활동 비중, 궤도 = 저장소 이름으로 정함 (켤 때마다 같게)
+    std::vector<HoleEffects::SStarSpec> out;
+    int mx = 0;
+    for (const auto& r : repos) mx = std::max(mx, r.n);
+    for (const auto& r : repos) {
+        if (out.size() >= kMaxRepos || r.n <= 0) break;
+        const Palette p = MakePalette({{r.lang.empty() ? std::string("?") : r.lang, 1.0f}});
+        uint32_t hsh = 2166136261u;   // FNV-1a
+        for (unsigned char ch : r.name) hsh = (hsh ^ ch) * 16777619u;
+        out.push_back({p.empty() ? kDefaultTint : p.front().color, static_cast<float>(r.n) / std::max(mx, 1), hsh});
+    }
+    return out;
+}
+
+void HoleEffects::SetSStars(const std::vector<SStarSpec>& stars) {
+    // 궤도는 별 순서로 정해짐 (켤 때마다 같게). 근점은 그림자 가까이, 원점은 그림 가장자리 안쪽
+    sstars_.clear();
+    for (size_t i = 0; i < stars.size() && i < kMaxRepos; ++i) {
+        const double sd = (stars[i].seed % 100003u) * 0.0137 + 1.0;
+        auto h = [&](int k) { return std::fmod(std::sin(sd * 12.9898 + k * 78.233) * 43758.5453, 1.0) * 0.5 + 0.5; };
+        SStar s{};
+        const double peri = HORIZON * (1.35 + 0.9 * h(1)), apo = 0.80 + 0.12 * h(2);
+        s.a = 0.5 * (peri + apo);
+        s.e = (apo - peri) / (apo + peri);
+        const double inc = (35 + 110 * h(3)) * kPi / 180, w = 2 * kPi * h(4), node = 2 * kPi * h(5);
+        s.cosI = std::cos(inc); s.sinI = std::sin(inc);
+        s.cosW = std::cos(w); s.sinW = std::sin(w);
+        s.cosO = std::cos(node); s.sinO = std::sin(node);
+        s.period = 45.0 * std::pow(s.a / 0.6, 1.5) * (0.85 + 0.3 * h(6));   // 케플러 3법칙 (큰 궤도일수록 느림)
+        s.phase = h(7);
+        const float wt = std::clamp(stars[i].weight, 0.0f, 1.0f);
+        s.amp = 0.55f + 0.65f * wt;
+        s.sig = 0.0065f + 0.0045f * wt;
+        s.color = {0.55f + 0.45f * stars[i].color[0], 0.55f + 0.45f * stars[i].color[1], 0.55f + 0.45f * stars[i].color[2]};
+        sstars_.push_back(s);
+    }
+}
+
+void HoleEffects::SStarAt(const SStar& s, double t, double& x, double& y, double& z) const {
+    // 케플러 방정식 E − e sin E = M 을 뉴턴법으로 → 궤도면 좌표 → 기울여서 하늘에 (z > 0 = 블랙홀 앞)
+    const double M = 2 * kPi * (t / s.period + s.phase);
+    double E = M;
+    for (int k = 0; k < 6; ++k) E -= (E - s.e * std::sin(E) - M) / (1 - s.e * std::cos(E));
+    const double ox = s.a * (std::cos(E) - s.e), oy = s.a * std::sqrt(1 - s.e * s.e) * std::sin(E);
+    const double px = ox * s.cosW - oy * s.sinW, py = ox * s.sinW + oy * s.cosW;
+    const double qy = py * s.cosI, qz = py * s.sinI;
+    x = px * s.cosO - qy * s.sinO;
+    y = px * s.sinO + qy * s.cosO;
+    z = qz;
+}
+
+void HoleEffects::DrawSStars(double now, float bright) {
+    // 블랙홀 뒤를 지날 때는 중력렌즈: 바깥쪽 밝은 상 + 반대편 안쪽 흐린 상 (점 렌즈 식). 그림자 안은 가려짐
+    const double h = HORIZON;
+    for (const auto& st : sstars_) {
+        SStar s = st;
+        s.amp *= bright;   // 오래 쉬면 원반처럼 별도 어두워짐
+        for (int k = 0; k <= 10; ++k) {   // k = 0 이 지금, 나머지는 지나온 길 (꼬리)
+            double x, y, z;
+            SStarAt(s, now - k * s.period * 0.004, x, y, z);
+            const float fade = k == 0 ? 1.0f : 0.22f * (1 - k / 11.0f);
+            const float sig = static_cast<float>(s.sig * scale_) * (k == 0 ? 1.0f : 0.7f);
+            const double r = std::max(std::hypot(x, y), 1e-4);
+            if (z >= 0) {
+                float qx, qy;
+                ToPicture(x, y, qx, qy);
+                Splat(qx, qy, sig, s.amp * fade, s.color);
+                if (k == 0) Splat(qx, qy, sig * 3.5f, 0.10f * s.amp, s.color);
+                continue;
+            }
+            const double thE = h * 1.05 * std::sqrt(std::min(1.0, -z / 0.25));   // 뒤로 멀수록 렌즈가 셈
+            const double root = std::sqrt(r * r + 4 * thE * thE);
+            const double u = r / std::max(thE, 1e-4), mu = (u * u + 2) / (u * std::sqrt(u * u + 4));
+            const double bp = 0.5 * (r + root), bm = 0.5 * (root - r);
+            const double mp = std::min(0.5 * (mu + 1), 4.0), mm = std::min(0.5 * (mu - 1), 3.0);
+            if (bp > h * 1.02) {
+                float qx, qy;
+                ToPicture(x / r * bp, y / r * bp, qx, qy);
+                Splat(qx, qy, sig, static_cast<float>(s.amp * fade * mp), s.color);
+                if (k == 0) Splat(qx, qy, sig * 3.5f, static_cast<float>(0.10f * s.amp * mp), s.color);
+            }
+            if (bm > h * 1.02 && mm > 0.02) {
+                float qx, qy;
+                ToPicture(-x / r * bm, -y / r * bm, qx, qy);
+                Splat(qx, qy, sig * 0.8f, static_cast<float>(s.amp * fade * mm), s.color);
+            }
+        }
+    }
+}
+
 void HoleEffects::Clear() {
     particles_.clear();
     spots_.clear();
@@ -175,6 +266,7 @@ void HoleEffects::Build(double now, float scale, const Rgb& tint, std::vector<Fx
     scale_ = scale;
     DrawAmbient(now, tint);   // 오늘의 빛은 회전 각도를 쌓아 가므로 효과가 없어도 시각을 기록
     if (!Active()) return;
+    DrawSStars(now, std::clamp(std::max({tint[0], tint[1], tint[2]}), 0.35f, 1.0f));
     DrawParticles(now, tint);
     const double g = DrawSpots(now, tint);
     if (g >= 0.01) {

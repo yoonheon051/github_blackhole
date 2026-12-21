@@ -165,6 +165,7 @@ void GithubTriggers::MainCheck() {
     }
 
     std::optional<LangShares> langs;
+    std::optional<std::vector<RepoActivity>> repos;
     if (!fixed_.langs) {
         // 최근 7일 동안 내가 한 contribution(커밋·이슈·PR·리뷰)의 저장소 주 언어별 비중 (크기와 같은 기간·기준)
         // 그 기간에 언어를 알 수 있는 contribution 이 없으면 30일로 보고, 그래도 없으면 원래 색을 그대로 둠
@@ -177,6 +178,7 @@ void GithubTriggers::MainCheck() {
                 errs.push_back("언어 확인 실패: " + (err.empty() ? std::string("응답 모양이 다름") : err));
                 break;
             }
+            if (days == CONTRIB_DAYS) repos = ContributionRepoScores(*c);   // S별은 크기와 같은 7일만
             LangShares shares = PickShares(ContributionLanguageScores(*c));
             if (!shares.empty()) {
                 langs = std::move(shares);
@@ -238,6 +240,7 @@ void GithubTriggers::MainCheck() {
         std::lock_guard lock(mu_);
         if (contrib) state_.contrib = *contrib;
         if (langs) state_.langs = *langs;
+        if (repos) state_.repos = std::move(*repos);
         if (streak && !fixed_.streak) state_.streak = *streak;
         if (idle && !fixed_.idleH) {
             // 달력은 contribution 반영이 늦으니, 방금 본 사건이 더 최근이면 그 시각을 씀

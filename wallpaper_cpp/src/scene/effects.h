@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "scene/github_state.h"
 #include "scene/palette.h"
 
 namespace bh {
@@ -46,7 +47,15 @@ public:
     // 오늘의 빛 개수를 n 개로 맞춤
     void SetAmbient(int n, double now);
     void Clear();
-    bool Active() const { return !particles_.empty() || !spots_.empty() || !ambient_.empty(); }
+    bool Active() const { return !particles_.empty() || !spots_.empty() || !ambient_.empty() || !sstars_.empty(); }
+
+    // S별: 블랙홀 둘레를 길쭉한 타원 궤도로 도는 별 (우리 은하 중심의 S2 처럼). 저장소 하나 = 별 하나
+    struct SStarSpec {
+        Rgb color;      // 저장소 언어 색
+        float weight;   // 활동 비중 (가장 큰 것이 1)
+        uint32_t seed;  // 궤도를 정하는 값 (저장소 이름에서)
+    };
+    void SetSStars(const std::vector<SStarSpec>& stars);
 
     // 지금 더할 빛. scale: 지금 그림의 크기 비율, tint: 팔레트 평균색 × 밝기
     // glow: 플레어가 밝을 때 빛 고리 둘레가 같이 밝아지는 정도 (색까지 곱한 값, 셰이더가 모양을 계산)
@@ -74,6 +83,15 @@ private:
     void Splat(float px, float py, float sig, float amp, const Rgb& color);
     void ToPicture(double x, double y, float& px, float& py) const;
 
+    struct SStar {
+        double a, e, cosI, sinI, cosW, sinW, cosO, sinO, period, phase;
+        float amp, sig;
+        Rgb color;
+    };
+    void SStarAt(const SStar& s, double t, double& x, double& y, double& z) const;
+    void DrawSStars(double now, float bright);
+    std::vector<SStar> sstars_;
+
     void DrawAmbient(double now, const Rgb& tint);
     void DrawParticles(double now, const Rgb& tint);
     double DrawSpots(double now, const Rgb& tint);
@@ -89,5 +107,7 @@ private:
     std::vector<FxSplat>* out_ = nullptr;
     float scale_ = 1;
 };
+
+std::vector<HoleEffects::SStarSpec> SStarsFromRepos(const std::vector<RepoActivity>& repos);
 
 }  // namespace bh

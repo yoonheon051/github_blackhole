@@ -89,6 +89,7 @@ bool LiveScene::Init(const LiveConfig& cfg, const GithubState& initial) {
     failed_ = false;
     error_.clear();
     fx_.Clear();
+    fx_.SetSStars(SStarsFromRepos(state_.repos));   // 저장소마다 블랙홀 둘레를 도는 S별
     last_ = -1;
     StartBake(t.scale, SpinToKerr(t.spin));
     return FinishFirst() || !failed_;   // 남겨 둔 그림이 있으면 여기서 바로 준비됨
@@ -127,6 +128,7 @@ void LiveScene::SetState(const GithubState& s) {
             pending_.push_back(e);
         }
     }
+    if (s.repos != state_.repos) fx_.SetSStars(SStarsFromRepos(s.repos));
     state_ = s;
     state_.events.clear();
     if (ctrl_) ctrl_->SetTargets(TargetsFromState(state_));
