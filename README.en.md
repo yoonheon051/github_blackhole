@@ -17,7 +17,7 @@ Decorate your GitHub profile and your PC wallpaper, all from one repo.
 
 ## Features
 
-- **Languages blend**: Languages of the repos you contributed to in the last 7 days (commits, PRs, reviews, issues) are mixed by share. Instead of averaging into a muddy color, each language owns a slice of the disk and they swirl together, blending at the edges.
+- **Languages blend**: Languages of the repos you contributed to in the last 7 days (commits, PRs, reviews, issues) are mixed by share. Instead of averaging into a muddy color, each language owns a slice of the disk and they swirl together, blending at the edges. On the PC wallpaper, where every repo orbits as an S-star in its own language color, the disk uses only your top language.
 - **It shrinks when you rest**: Size is based on the **last 7 days** of contributions, not lifetime totals. Busy week, big hole. Quiet week, it shrinks back.
 - **It reacts to your GitHub activity** (PC wallpaper): push commits and gas spirals in and fades out at the horizon; merge a PR or publish a release and a hot spot flares as it orbits the inner disk. Rest for days and the disk cools to a dim red; keep a streak going and it spins faster, and the hole itself starts spinning (its shadow flattens on one side, like a Kerr black hole). Today's contributions drift in as small specks of light, and background stars bend around the hole.
 - **Seamless loop**: The spinning disk loops without a visible seam.

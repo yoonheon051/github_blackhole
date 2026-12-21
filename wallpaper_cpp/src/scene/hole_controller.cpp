@@ -18,7 +18,12 @@ float QuantizeHeat(float h) { return std::round(h * 50) / 50; }
 
 HoleTargets TargetsFromState(const GithubState& s) {
     HoleTargets t;
-    t.weights = MakeLangWeights(s.langs);
+    // 원반 색은 최근 7일 가장 많이 쓴 언어 한 가지 (저장소마다 언어 색은 둘레를 도는 S별이 보여 줌)
+    LangShares top;
+    for (const auto& l : s.langs) {
+        if (top.empty() || l.second > top.front().second) top = {{l.first, 1.0f}};
+    }
+    t.weights = MakeLangWeights(top);
     t.scale = ContribToScale(s.contrib);
     t.spin = StreakToSpin(s.streak);
     t.heat = IdleToHeat(s.idleH);

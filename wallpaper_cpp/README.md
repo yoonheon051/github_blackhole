@@ -112,6 +112,8 @@ exe 는 `wallpaper_cpp\bin\blackhole.exe`(릴리스에서 받았거나 빌드 �
 | 오늘 contribution n개 (최대 24) | 작은 빛 조각 n개가 1분 남짓 걸려 천천히 감겨 들고, 안쪽 끝에 닿으면 바깥에서 다시 |
 | 최근 7일 저장소별 contribution (늘 보임) | S별: 저장소마다 별 하나가 블랙홀 둘레를 타원 궤도로 돎 (아래) |
 
+원반 색은 최근 7일 가장 많이 쓴 언어 한 가지만 쓴다 (`TargetsFromState`). 다른 언어는 저장소마다 S별 색으로 보인다. 은하수 띠의 색은 그대로 비중대로 섞는다.
+
 S별 (`HoleEffects::SetSStars`, `SStarsFromRepos`):
 - 저장소 목록은 언어 색 질의(`kContribLanguagesFields`, 저장소 `nameWithOwner` 포함)에서 같이 받아 `ContributionRepoScores` 로 저장소별로 더함. 7일 질의 것만 쓰고, 많은 순 최대 8개를 `state.json` 의 `repos` 에 저장
 - 색 = 저장소 주 언어 색 (모르면 기본 주황), 크기·밝기 = 가장 많은 저장소 대비 비중. 궤도(근점 그림자 반지름의 1.35~2.25배, 원점 그림 가장자리 0.8~0.92, 기울기·방향)는 저장소 이름의 해시로 정해서 켤 때마다 같음
