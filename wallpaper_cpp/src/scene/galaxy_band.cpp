@@ -12,7 +12,7 @@ constexpr float kMarginU = 0.015f;   // 띠 양 끝 여백 (너비 비율)
 // 별은 화면 안쪽에만 둠
 constexpr float kMilkyEnd = 0.06f;
 constexpr float kMilkyMarginU = kMilkyEnd + 0.015f;
-constexpr float kGapHalf = 0.30f;   // 블랙홀이 가리는 구간의 반 길이 (블랙홀 그림 한 변 대비): 그림자 + 아인슈타인 고리
+constexpr float kGapHalf = 0.14f;   // 블랙홀이 가리는 구간의 반 길이 (블랙홀 그림 한 변 대비): 그림자 + 바로 둘레. 더 바깥 별은 렌즈에 휘어 보임
 
 uint64_t SplitMix(uint64_t x) {
     x += 0x9E3779B97F4A7C15ull;
@@ -348,7 +348,13 @@ void PaintMilky(const BandLook& look, int w, int h, float gap0, float gap1, Canv
         return dens[static_cast<size_t>(a)] + (dens[static_cast<size_t>(b)] - dens[static_cast<size_t>(a)]) * (c - a);
     };
     const float ub = uOf(static_cast<float>(peak));
-    auto bulge = [&](float u) { const float d = (u - ub) / 0.10f; return std::exp(-d * d); };
+    // 밝고 따뜻한 중심부: 가장 바빴던 때 + 블랙홀 자리 (우리 은하 중심에 블랙홀이 있듯이. 렌즈에 휘어 둘레에 빛 고리가 생김)
+    const float uc = 0.5f * (gap0 + gap1);
+    const bool core = gap1 > gap0;
+    auto bulge = [&](float u) {
+        const float d = (u - ub) / 0.10f, e = (u - uc) / 0.12f;
+        return std::max(std::exp(-d * d), core ? 0.9f * std::exp(-e * e) : 0.0f);
+    };
     const Rgb blueWhite = Mix({0.62f, 0.68f, 0.95f}, {0.78f, 0.45f, 0.40f}, cool);
     const Rgb warm = Mix({1.0f, 0.80f, 0.58f}, {0.95f, 0.50f, 0.35f}, cool);
 
