@@ -401,13 +401,22 @@ void PaintMilky(const BandLook& look, int w, int h, float gap0, float gap1, Canv
         return Mix(warm, lang, b / (a + b));
     };
 
-    // 1) 은은한 빛: 넓은 겉빛 + 가운데 빛 (중심부는 더 두껍고 따뜻하게)
+    // 1) 은은한 빛: 미리 깔지 않고 2단계 이상인 날 자리에만 (2단계 아주 옅게, 3단계 약하게, 4단계 강하게).
+    //    이웃한 날끼리 겹쳐서 활동이 이어진 때만 은하수 띠가 된다. 블랙홀 뒤 옅은 중심부 빛만 따로 깜
     const float step = std::max(w / 140.0f, 4.0f);
     for (float x = 0; x <= w; x += step) {
-        const float u = x / w, d = densAt(u), bg = bulge(u), cy = h * (0.5f + MilkyWave(u));
-        cv.Blob(x, cy, step * 1.6f, h * 0.30f, (0.012f + 0.014f * d) * dim, blueWhite);
-        cv.Blob(x, cy, step * 1.4f, h * (0.13f + 0.07f * bg), (0.018f + 0.034f * d + 0.060f * bg) * dim,
-                Mix(blueWhite, coreColor(u), bg));
+        const float u = x / w, hc = holeCore(u);
+        if (hc < 0.01f) continue;
+        cv.Blob(x, h * (0.5f + MilkyWave(u)), step * 1.4f, h * (0.13f + 0.07f * hc), 0.060f * hc * dim, coreColor(u));
+    }
+    for (int i = 0; i < n; ++i) {
+        static constexpr float kGlow[5] = {0, 0, 0.030f, 0.090f, 0.200f};
+        static constexpr float kGlowS[5] = {0, 0, 7.0f, 11.0f, 16.0f};
+        if (kGlow[lv[i]] <= 0) continue;
+        float u = 0, v = 0;
+        grid.Pos(look.calendarStart + i, u, v);
+        if (i == n - 1) BandTodayPos(look, w, h, u, v);
+        cv.Blob(u * w, v * h, kGlowS[lv[i]] * s, 0.75f * kGlowS[lv[i]] * s, kGlow[lv[i]] * dim, Mix(blueWhite, coreColor(u), bulge(u)));
     }
     // 2) 성운: 활동이 많은 주에 붉은 수소 구름·언어 색 구름
     std::mt19937 rng(20251214u);
@@ -427,7 +436,7 @@ void PaintMilky(const BandLook& look, int w, int h, float gap0, float gap1, Canv
     for (int i = 0; i < nField; ++i) {
         const float u = U(rng), g = U(rng) + U(rng) + U(rng) - 1.5f, keep = U(rng), a = U(rng), tint = U(rng);
         const float d = densAt(u), bg = bulge(u);
-        if (keep > 0.40f + 0.45f * d + 0.25f * bg) continue;
+        if (keep > 0.08f + 0.60f * d + 0.25f * bg) continue;   // 활동한 때에 몰리게 (미리 깐 띠가 없으니 바탕은 드문드문)
         const float y = h * (0.5f + MilkyWave(u) + g * (0.22f + 0.08f * bg));
         const Rgb c = tint < 0.3f ? Rgb{0.75f, 0.82f, 1.0f} : tint < 0.6f + 0.3f * bg ? coreColor(u) : Rgb{0.95f, 0.95f, 1.0f};
         cv.Dot(u * w, y, 0.55f * s, (0.04f + 0.12f * a * a) * dim, c);
