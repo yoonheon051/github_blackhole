@@ -239,7 +239,7 @@ bool BandTodayPos(const BandLook& look, int w, int h, float& u, float& v) {
     Grid(look).Pos(look.calendarStart + static_cast<int>(look.calendar.size()) - 1, u, v);
     if (look.milky && w > 0) {
         // 비스듬한 띠는 끝이 화면 밖까지 늘어나 있어서, 마지막 주에 놓인 오늘 별이 화면 가장자리에 걸려
-        // 고리·초신성이 반쯤 잘릴 수 있음. 두께 방향은 가운데 쪽으로 모으고, 길이 방향은 화면 끝에서
+        // 초신성이 반쯤 잘릴 수 있음. 두께 방향은 가운데 쪽으로 모으고, 길이 방향은 화면 끝에서
         // (반경 + 가운데 줄에서 벗어난 만큼: 띠가 기울어 그만큼 끝이 앞당겨짐) 안쪽으로 당김
         v = 0.5f + (v - 0.5f) * 0.5f;
         const float pad = (0.6f + std::abs(v - 0.5f)) * h;
@@ -374,12 +374,10 @@ void PaintMilky(const BandLook& look, int w, int h, Canvas& cv) {
             }
         }
     }
-    // 5) 오늘 별: 둘레에 옅은 고리. 크기는 얇은 띠와 같게
+    // 5) 오늘 별: 따뜻한 빛 한 점 (둘레 고리는 없음). 크기는 얇은 띠와 같게
     float tu = 1, tv = 0.5f;
     BandTodayPos(look, w, h, tu, tv);
-    const float r0 = 80 * s;
     cv.Dot(tu * w, tv * h, 2.0f * s, 0.25f * dim, {1.0f, 0.92f, 0.75f});
-    cv.Ellipse(tu * w, tv * h, 0.10f * r0, 0.10f * r0, 0.30f * dim, {1.0f, 0.90f, 0.70f});
 }
 }  // namespace
 
@@ -493,11 +491,10 @@ void PaintBand(const BandLook& look, int w, int h, uint32_t* out, size_t pitch) 
                 }
             }
         }
-        // 5) 오늘 별: 둘레에 옅은 고리
+        // 5) 오늘 별: 따뜻한 빛 한 점 (둘레 고리는 없음)
         float tu = 1, tv = 0.5f;
         BandTodayPos(look, w, h, tu, tv);
         cv.Dot(tu * w, tv * h, 2.0f * s, 0.25f * dim, {1.0f, 0.92f, 0.75f});
-        cv.Ellipse(tu * w, tv * h, 0.10f * h, 0.10f * h, 0.30f * dim, {1.0f, 0.90f, 0.70f});
     }
     cv.Store(out, pitch);
 }
