@@ -48,6 +48,11 @@ void HoleEffects::Trigger(const std::string& kind, int n, double now) {
     else if (kind == "repo") Infall(6, now);
     else if (kind == "merge") Flare(now, 1.0, 7.0, 1);
     else if (kind == "release") Flare(now, 1.5, 10.0, 2);
+    else if (kind == "prune") {   // 확인용 (스냅숏 --fx prune:n): 브랜치 n 개를 지운 것처럼
+        int left = 0;
+        for (const auto& r : rocks_) left += r.fall == kInBelt ? 1 : 0;
+        SetBelt(left - n);
+    }
 }
 
 void HoleEffects::Infall(int k, double now) {
@@ -170,67 +175,160 @@ void HoleEffects::SStarAt(const SStar& s, double t, double& x, double& y, double
     z = qz;
 }
 
-void HoleEffects::DrawSStars(double now, float bright) {
-    // 블랙홀 뒤를 지날 때는 중력렌즈: 바깥쪽 밝은 상 + 반대편 안쪽 흐린 상 (점 렌즈 식). 그림자 안은 가려짐
-    struct Image {
-        float x = 0, y = 0, mag = 0;   // 그림 좌표, 밝기 배율 (0 = 안 보임)
-    };
+void HoleEffects::LensImages(double x, double y, double z, Image (&im)[2]) const {
+    // 점 렌즈 식: 바깥쪽 밝은 상 + 반대편 안쪽 흐린 상
     const double h = HORIZON;
-    const auto images = [&](const SStar& s, double t, Image (&im)[2]) {
-        double x, y, z;
-        SStarAt(s, t, x, y, z);
-        im[0] = im[1] = Image{};
-        if (z >= 0) {
-            ToPicture(x, y, im[0].x, im[0].y);
-            im[0].mag = 1;
-            return;
+    im[0] = im[1] = Image{};
+    if (z >= 0) {
+        ToPicture(x, y, im[0].x, im[0].y);
+        im[0].mag = 1;
+        return;
+    }
+    const double r = std::max(std::hypot(x, y), 1e-4);
+    const double thE = h * 1.05 * std::sqrt(std::min(1.0, -z / 0.25));   // 뒤로 멀수록 렌즈가 셈
+    const double root = std::sqrt(r * r + 4 * thE * thE);
+    const double u = r / std::max(thE, 1e-4), mu = (u * u + 2) / (u * std::sqrt(u * u + 4));
+    const double bp = 0.5 * (r + root), bm = 0.5 * (root - r);
+    if (bp > h * 1.02) {
+        ToPicture(x / r * bp, y / r * bp, im[0].x, im[0].y);
+        im[0].mag = static_cast<float>(std::min(0.5 * (mu + 1), 4.0));
+    }
+    if (bm > h * 1.02 && mu > 1.04) {
+        ToPicture(-x / r * bm, -y / r * bm, im[1].x, im[1].y);
+        im[1].mag = static_cast<float>(std::min(0.5 * (mu - 1), 3.0));
+    }
+}
+
+void HoleEffects::LensSplat(const Image (&im)[2], float sig, float amp, const Rgb& color) {
+    if (im[0].mag > 0) Splat(im[0].x, im[0].y, sig, amp * im[0].mag, color);
+    if (im[1].mag > 0) Splat(im[1].x, im[1].y, sig * 0.8f, amp * im[1].mag, color);
+}
+
+void HoleEffects::Streak(const Image (&a)[2], const Image (&b)[2], float sig, float ampA, float ampB, const Rgb& color) {
+    // 점 밝기는 간격에 비례 → 빠르든 느리든 선 밝기가 같음
+    for (int m = 0; m < 2; ++m) {
+        if (a[m].mag <= 0 || b[m].mag <= 0) continue;
+        const float dx = b[m].x - a[m].x, dy = b[m].y - a[m].y, len = std::hypot(dx, dy);
+        const int n = std::clamp(static_cast<int>(std::ceil(len / (1.1f * sig))), 1, 24);
+        const float unit = len / (n * 2.5066f * sig);   // √(2π)·σ
+        for (int q = 0; q < n; ++q) {
+            const float f = (q + 0.5f) / n;
+            const float mag = a[m].mag + (b[m].mag - a[m].mag) * f, amp = ampA + (ampB - ampA) * f;
+            Splat(a[m].x + dx * f, a[m].y + dy * f, sig, unit * mag * amp, color);
         }
-        const double r = std::max(std::hypot(x, y), 1e-4);
-        const double thE = h * 1.05 * std::sqrt(std::min(1.0, -z / 0.25));   // 뒤로 멀수록 렌즈가 셈
-        const double root = std::sqrt(r * r + 4 * thE * thE);
-        const double u = r / std::max(thE, 1e-4), mu = (u * u + 2) / (u * std::sqrt(u * u + 4));
-        const double bp = 0.5 * (r + root), bm = 0.5 * (root - r);
-        if (bp > h * 1.02) {
-            ToPicture(x / r * bp, y / r * bp, im[0].x, im[0].y);
-            im[0].mag = static_cast<float>(std::min(0.5 * (mu + 1), 4.0));
-        }
-        if (bm > h * 1.02 && mu > 1.04) {
-            ToPicture(-x / r * bm, -y / r * bm, im[1].x, im[1].y);
-            im[1].mag = static_cast<float>(std::min(0.5 * (mu - 1), 3.0));
-        }
-    };
+    }
+}
+
+void HoleEffects::DrawSStars(double now, float bright) {
     constexpr int kSeg = 24;               // 꼬리를 나눠 위치를 계산하는 칸 수
     constexpr double kTailSpan = 0.04;     // 꼬리 길이 (주기 대비 지나온 시간)
     constexpr float kTailAmp = 0.34f;      // 꼬리 시작 밝기 (별 대비)
     for (const auto& s : sstars_) {
         const float amp = s.amp * bright;   // 오래 쉬면 원반처럼 별도 어두워짐
         const float sig = static_cast<float>(s.sig * scale_);
+        double x, y, z;
         Image prev[2], cur[2];
-        images(s, now, prev);
-        for (int m = 0; m < 2; ++m) {
-            if (prev[m].mag <= 0) continue;
-            Splat(prev[m].x, prev[m].y, m ? sig * 0.8f : sig, amp * prev[m].mag, s.color);
-            if (m == 0) Splat(prev[m].x, prev[m].y, sig * 3.5f, 0.10f * amp * prev[m].mag, s.color);
-        }
-        // 꼬리: 지나온 길을 빛 점으로 빈틈없이 채운 선. 점 간격을 시간이 아니라 화면 거리로 맞춰서,
-        // 블랙홀 가까이서 빨라져도 점점이 끊기지 않음. 점 밝기는 간격에 비례 → 빠르든 느리든 선 밝기가 같음
+        SStarAt(s, now, x, y, z);
+        LensImages(x, y, z, prev);
+        LensSplat(prev, sig, amp, s.color);
+        if (prev[0].mag > 0) Splat(prev[0].x, prev[0].y, sig * 3.5f, 0.10f * amp * prev[0].mag, s.color);
         for (int k = 1; k <= kSeg; ++k) {
-            images(s, now - kTailSpan * s.period * k / kSeg, cur);
-            for (int m = 0; m < 2; ++m) {
-                if (prev[m].mag <= 0 || cur[m].mag <= 0) continue;
-                const float dx = cur[m].x - prev[m].x, dy = cur[m].y - prev[m].y, len = std::hypot(dx, dy);
-                const float ts = sig * (0.75f - 0.35f * k / kSeg);   // 끝으로 갈수록 가늘게
-                const int n = std::clamp(static_cast<int>(std::ceil(len / (1.1f * ts))), 1, 24);
-                const float line = kTailAmp * amp * len / (n * 2.5066f * ts);   // √(2π)·σ
-                for (int q = 0; q < n; ++q) {
-                    const float f = (q + 0.5f) / n, age = (k - 1 + f) / kSeg;
-                    const float mag = prev[m].mag + (cur[m].mag - prev[m].mag) * f;
-                    Splat(prev[m].x + dx * f, prev[m].y + dy * f, ts, line * mag * (1 - age), s.color);
-                }
-            }
+            SStarAt(s, now - kTailSpan * s.period * k / kSeg, x, y, z);
+            LensImages(x, y, z, cur);
+            const float ts = sig * (0.75f - 0.35f * k / kSeg);   // 끝으로 갈수록 가늘고 흐리게
+            Streak(prev, cur, ts, kTailAmp * amp * (1 - (k - 1.0f) / kSeg), kTailAmp * amp * (1 - 1.0f * k / kSeg), s.color);
             prev[0] = cur[0];
             prev[1] = cur[1];
         }
+    }
+}
+
+// ---------------- 소행성대 (남은 작업 브랜치) ----------------
+namespace {
+constexpr int BELT_MAX = 120;
+constexpr double BELT_INCL = 36 * kPi / 180;   // 고리 기울기 (원반보다 많이 기울어 따로 보이게)
+constexpr double BELT_NODE = -9 * kPi / 180;   // 고리를 화면에서 살짝 돌린 각도
+constexpr double BELT_R0 = 0.70, BELT_R1 = 0.86;
+constexpr double FALL_DUR = 4.5;               // 돌이 원반까지 감겨 드는 시간
+constexpr double FALL_GAP = 0.35;              // 여러 개가 한꺼번에 떨어질 때 사이 시간
+}  // namespace
+
+void HoleEffects::SetBelt(int branches) {
+    // 자리는 순서로 정해서 수가 바뀌어도 나머지 돌은 그대로
+    const size_t n = static_cast<size_t>(std::clamp(branches, 0, BELT_MAX));
+    size_t have = 0;
+    for (const auto& r : rocks_) have += r.fall == kInBelt ? 1 : 0;
+    for (auto it = rocks_.rbegin(); it != rocks_.rend() && have > n; ++it) {   // 줄었으면 나중 것부터 떨어뜨림
+        if (it->fall != kInBelt) continue;
+        it->fall = kPending;
+        --have;
+    }
+    for (size_t i = have; i < n; ++i) {
+        auto h = [&](int k) { return std::fmod(std::sin((i + 1) * 91.7 + k * 47.3) * 43758.5453, 1.0) * 0.5 + 0.5; };
+        rocks_.push_back({BELT_R0 + (BELT_R1 - BELT_R0) * (h(1) * 0.7 + h(2) * 0.3), 2 * kPi * h(3), 0.6 + 0.8 * h(4), h(5), kInBelt});
+    }
+}
+
+void HoleEffects::BeltPoint(double r, double phi, double incl, double& x, double& y, double& z) const {
+    // 고리 면 (r, φ) → 하늘 좌표. 그림 y 는 아래가 + 이고, 앞쪽(z > 0)이 아래로 오게
+    const double px = r * std::cos(phi), pz = r * std::sin(phi), sy = pz * std::sin(incl);
+    x = px * std::cos(BELT_NODE) - sy * std::sin(BELT_NODE);
+    y = px * std::sin(BELT_NODE) + sy * std::cos(BELT_NODE);
+    z = pz * std::cos(incl);
+}
+
+void HoleEffects::DrawBelt(double now, float bright) {
+    const Rgb rock{0.80f, 0.82f, 0.90f}, hot{1.0f, 0.75f, 0.45f};
+    for (auto it = rocks_.begin(); it != rocks_.end();) {
+        Rock& k = *it;
+        if (k.fall == kPending) k.fall = lastFall_ = std::max(now, lastFall_ + FALL_GAP);
+        const double w = 0.11 * std::pow(BELT_R0 / k.r, 1.5);   // 라디안/초. 케플러 회전 (바깥이 느림)
+        double x, y, z;
+        Image im[2];
+        if (k.fall == kInBelt || now < k.fall) {
+            // 고리에 있는 돌: 작은 회색빛 점, 굴러가며 밝기가 조금씩 바뀜
+            BeltPoint(k.r, k.phi0 + w * now, BELT_INCL, x, y, z);
+            LensImages(x, y, z, im);
+            const double tumble = 0.7 + 0.3 * std::sin(now * (1.5 + 2 * k.seed) + k.seed * 40);
+            LensSplat(im, static_cast<float>((0.0045 + 0.003 * k.size) * scale_),
+                      static_cast<float>(0.65 * tumble * k.size) * bright, rock);
+            ++it;
+            continue;
+        }
+        // 떨어지는 돌: 고리에서 원반 면으로 기울며 빨라지고 뜨거워지다 원반 안쪽에서 반짝 하고 사라짐
+        const double u = (now - k.fall) / FALL_DUR;
+        if (u >= 1.2) {
+            it = rocks_.erase(it);
+            continue;
+        }
+        const auto at = [&](double t, Image (&out)[2]) {
+            t = std::clamp(t, 0.0, 1.0);
+            const double e = 1 - (1 - t) * (1 - t);
+            BeltPoint(k.r + (ISCO * 1.2 - k.r) * e, k.phi0 + w * k.fall + (w * FALL_DUR) * t + 2 * kPi * 1.3 * std::pow(t, 1.6),
+                      BELT_INCL + (DISK_INCL_DEG * kPi / 180 - BELT_INCL) * t, x, y, z);
+            LensImages(x, y, z, out);
+        };
+        const float hu = static_cast<float>(std::min(u, 1.0));
+        const Rgb c{rock[0] + (hot[0] - rock[0]) * hu, rock[1] + (hot[1] - rock[1]) * hu, rock[2] + (hot[2] - rock[2]) * hu};
+        const float sig = static_cast<float>(0.006 * scale_), amp = (0.5f + 0.9f * hu) * bright;
+        at(u, im);
+        if (u < 1) LensSplat(im, sig, amp, c);
+        constexpr int kSeg = 64;   // 블랙홀 뒤에서는 렌즈 때문에 화면 속 움직임이 빨라 잘게 나눠야 곡선이 매끈함
+        constexpr double kSpan = 0.09;   // 꼬리 길이 (떨어지는 시간 대비). 다 떨어진 뒤에는 꼬리가 뒤따라 빨려 듦
+        Image cur[2];
+        for (int j = 1; j <= kSeg; ++j) {
+            at(u - kSpan * j / kSeg, cur);
+            Streak(im, cur, sig * (0.8f - 0.35f * j / kSeg), 0.45f * amp * (1 - (j - 1.0f) / kSeg),
+                   0.45f * amp * (1 - 1.0f * j / kSeg), c);
+            im[0] = cur[0];
+            im[1] = cur[1];
+        }
+        if (u >= 0.9) {   // 원반에 닿는 순간 반짝
+            const double f = std::clamp(1 - std::abs(u - 1.02) / 0.13, 0.0, 1.0);
+            at(1.0, im);
+            LensSplat(im, static_cast<float>(0.03 * scale_), static_cast<float>(1.2 * f) * bright, hot);
+        }
+        ++it;
     }
 }
 
@@ -292,6 +390,7 @@ void HoleEffects::Build(double now, float scale, const Rgb& tint, std::vector<Fx
     DrawAmbient(now, tint);   // 오늘의 빛은 회전 각도를 쌓아 가므로 효과가 없어도 시각을 기록
     if (!Active()) return;
     DrawSStars(now, std::clamp(std::max({tint[0], tint[1], tint[2]}), 0.35f, 1.0f));
+    DrawBelt(now, std::clamp(std::max({tint[0], tint[1], tint[2]}), 0.35f, 1.0f));
     DrawParticles(now, tint);
     const double g = DrawSpots(now, tint);
     if (g >= 0.01) {

@@ -234,6 +234,9 @@ void GithubTriggers::MainCheck() {
         }
     }
 
+    err.clear();
+    CheckBranches(err);   // 저장하는 값에 들어가게. 실패는 1분마다 하는 확인이 알림
+
     std::string joined;
     for (const auto& e : errs) joined += (joined.empty() ? "" : "; ") + e;
     {
@@ -259,6 +262,39 @@ void GithubTriggers::MainCheck() {
         ++version_;
     }
     if (errs.empty() && !fixed_.AnyFixed()) SaveState();   // 옵션으로 띄운 값은 저장하지 않음
+}
+
+bool GithubTriggers::CheckBranches(std::string& err) {
+    // 포크·보관한 저장소는 빼고, 저장소마다 기본 브랜치 하나와 자동으로 만들어지는 브랜치(output, gh-pages)를 뺀 수
+    static const char* kQuery =
+        "query { viewer { repositories(first: 100, ownerAffiliations: OWNER, isFork: false, "
+        "orderBy: {field: PUSHED_AT, direction: DESC}) { nodes { isArchived defaultBranchRef { name } "
+        "refs(refPrefix: \"refs/heads/\") { totalCount } "
+        "output: ref(qualifiedName: \"refs/heads/output\") { name } "
+        "pages: ref(qualifiedName: \"refs/heads/gh-pages\") { name } } } } }";
+    const auto d = client_.Graphql(kQuery, {}, err);
+    const json::Value* nodes = d ? Path(&*d, {"data", "viewer", "repositories", "nodes"}) : nullptr;
+    if (!nodes || nodes->type != json::Value::Type::Array) return false;
+    int total = 0;
+    for (const auto& r : nodes->arr) {
+        const json::Value* archived = r.Get("isArchived");
+        if (archived && archived->type == json::Value::Type::Bool && archived->b) continue;
+        const json::Value* def = r.Get("defaultBranchRef");
+        const json::Value* refs = r.Get("refs");
+        if (!def || def->type != json::Value::Type::Object || !refs) continue;   // 빈 저장소
+        int n = static_cast<int>(refs->Num("totalCount", 0)) - 1;
+        for (const char* key : {"output", "pages"}) {
+            const json::Value* b = r.Get(key);
+            if (b && b->type == json::Value::Type::Object && b->Str("name") != def->Str("name")) --n;
+        }
+        total += std::max(n, 0);
+    }
+    std::lock_guard lock(mu_);
+    if (total != state_.branches) {
+        state_.branches = total;
+        ++version_;
+    }
+    return true;
 }
 
 bool GithubTriggers::Baseline(RepoSeen& r, std::string& err) {
@@ -352,6 +388,7 @@ void GithubTriggers::WatchPoll() {
             for (auto& ev : Changes(*it, err)) found.push_back(std::move(ev));
         }
     }
+    if (ok && !stop_) ok = CheckBranches(err);
     for (const auto& [kind, n] : found) Push(kind, n);
     if (!found.empty()) refreshAt_ = Seconds() + REFRESH_AFTER_EVENT_S;   // contribution 은 조금 늦게 반영됨
     std::lock_guard lock(mu_);

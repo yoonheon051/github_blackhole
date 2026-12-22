@@ -316,6 +316,7 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
     Rgb fxTint = PaletteAverage(scene.params.palette);
     for (float& c : fxTint) c *= scene.params.dim;
     fx.SetSStars(SStarsFromRepos(state.repos));   // 저장소마다 블랙홀 둘레를 도는 S별
+    fx.SetBelt(state.branches);                  // 남은 작업 브랜치마다 돌 하나
     const bool holeFx = !opt.snapFx.empty() || opt.today > 0 || fx.Active();
     if (holeFx) {
         // 0초에 사건 → t 초까지 30fps 로 진행한 효과
@@ -488,6 +489,10 @@ void PollState(Live& lv, double now) {
     if (s.error != lv.lastError) Log(L"깃허브: %s", s.error.empty() ? L"다시 잘 됨" : Widen(s.error).c_str());
     lv.lastError = s.error;
     if (s.repos != lv.state.repos) lv.fx.SetSStars(SStarsFromRepos(s.repos));
+    if (s.branches != lv.state.branches) {
+        Log(L"남은 작업 브랜치: %d → %d", lv.state.branches, s.branches);
+        lv.fx.SetBelt(s.branches);
+    }
     lv.state = std::move(s);
     lv.ctrl->SetTargets(TargetsFromState(lv.state));
 }
@@ -759,6 +764,7 @@ int Run() {
 
     lv.state = InitialState(opt);
     lv.fx.SetSStars(SStarsFromRepos(lv.state.repos));
+    lv.fx.SetBelt(lv.state.branches);
     const HoleTargets targets = TargetsFromState(lv.state);
     lv.ctrl = std::make_unique<HoleController>(targets);
     lv.bakedScale = targets.scale;

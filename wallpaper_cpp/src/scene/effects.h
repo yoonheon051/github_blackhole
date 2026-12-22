@@ -47,7 +47,12 @@ public:
     // 오늘의 빛 개수를 n 개로 맞춤
     void SetAmbient(int n, double now);
     void Clear();
-    bool Active() const { return !particles_.empty() || !spots_.empty() || !ambient_.empty() || !sstars_.empty(); }
+    bool Active() const {
+        return !particles_.empty() || !spots_.empty() || !ambient_.empty() || !sstars_.empty() || !rocks_.empty();
+    }
+    // 소행성대: 남아 있는 작업 브랜치 하나 = 블랙홀 둘레 기울어진 고리를 도는 돌 하나.
+    // 수가 줄면 (브랜치를 지우면) 그만큼 돌이 원반으로 감겨 들어 반짝 하고 사라짐
+    void SetBelt(int branches);
 
     // S별: 블랙홀 둘레를 길쭉한 타원 궤도로 도는 별 (우리 은하 중심의 S2 처럼). 저장소 하나 = 별 하나
     struct SStarSpec {
@@ -90,6 +95,24 @@ private:
     };
     void SStarAt(const SStar& s, double t, double& x, double& y, double& z) const;
     void DrawSStars(double now, float bright);
+    struct Rock {
+        double r, phi0, size, seed;
+        double fall;   // 감겨 들기 시작하는 시각 (kInBelt = 고리에 있음, kPending = 곧 정함)
+    };
+    static constexpr double kInBelt = -1, kPending = -2;
+    void BeltPoint(double r, double phi, double incl, double& x, double& y, double& z) const;
+    void DrawBelt(double now, float bright);
+    std::vector<Rock> rocks_;
+    double lastFall_ = -1;
+
+    // 블랙홀 둘레의 점 하나가 보이는 자리. 앞(z >= 0)이면 그대로 하나, 뒤면 중력렌즈로 휜 두 상 (그림자 안은 가려짐)
+    struct Image {
+        float x = 0, y = 0, mag = 0;   // 그림 좌표, 밝기 배율 (0 = 안 보임)
+    };
+    void LensImages(double x, double y, double z, Image (&im)[2]) const;
+    void LensSplat(const Image (&im)[2], float sig, float amp, const Rgb& color);
+    // 두 자리 사이를 빛 점으로 빈틈없이 채움 (꼬리 한 칸). 점 간격이 화면 거리 기준이라 빨라도 끊기지 않음
+    void Streak(const Image (&a)[2], const Image (&b)[2], float sig, float ampA, float ampB, const Rgb& color);
     std::vector<SStar> sstars_;
 
     void DrawAmbient(double now, const Rgb& tint);

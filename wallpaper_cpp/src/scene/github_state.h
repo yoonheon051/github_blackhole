@@ -35,6 +35,7 @@ struct GithubState {
     // 잔디 1년치 (은하수 띠). calendar[i] = calendarStart + i 일의 contribution. 비어 있으면 아직 모름
     int calendarStart = 0;  // 1970-01-01 부터 센 날 수
     std::vector<int> calendar;
+    int branches = -1;                 // 내 저장소들에 남아 있는 작업 브랜치 수 (소행성대의 돌). -1 = 아직 모름
     std::vector<RepoActivity> repos;   // 최근 7일 저장소별 contribution (많은 순). 비어 있으면 아직 모름
 };
 

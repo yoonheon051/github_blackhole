@@ -28,6 +28,7 @@ std::optional<GithubState> FromValue(const std::optional<json::Value>& v) {
     s.contrib = count("contrib");
     s.streak = count("streak");
     s.today = count("today");
+    if (const double b = v->Num("branches", -1); std::isfinite(b) && b >= 0) s.branches = count("branches");
     const double idle = v->Num("idle_h", 0);
     s.idleH = std::isfinite(idle) ? static_cast<float>(std::clamp(idle, 0.0, 1e6)) : 0.0f;
     s.error = v->Str("error");

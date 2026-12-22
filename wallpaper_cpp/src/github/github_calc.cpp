@@ -185,6 +185,7 @@ std::string StateToJson(const GithubState& s, double savedAtUnix) {
         for (size_t i = 0; i < s.calendar.size(); ++i) js += (i ? "," : "") + std::to_string(s.calendar[i]);
         js += "]";
     }
+    if (s.branches >= 0) js += ", \"branches\": " + std::to_string(s.branches);   // 소행성대 (C++ 판만 씀)
     if (!s.repos.empty()) {   // S별 (C++ 판만 씀)
         js += ", \"repos\": [";
         for (size_t i = 0; i < s.repos.size(); ++i) {
