@@ -4,7 +4,7 @@
 //                     [--width 840] [--height 300] [--fps 12] [--seconds 5] [--band-height 84] [--no-einstein] [--webp-scale 2]
 // - 깃허브 조회: --login 이 없으면 gh 로그인한 본인(비공개 포함), 있으면 그 사용자의 공개 정보.
 //   --lang / --contrib 로 정한 값은 조회하지 않음 (--contrib 를 정하면 잔디도 조회하지 않고 가짜 잔디로)
-// - 색: 최근 7일 동안 contribution 을 남긴 저장소들의 언어 비중, 크기: 최근 7일 contribution 수
+// - 색: 최근 7일 동안 contribution 을 남긴 저장소들에서 가장 많이 쓴 언어 (은하수 띠는 언어 비중대로), 크기: 최근 7일 contribution 수
 // - 강착원반이 도는 모습을 이음매 없이 반복: t 의 모습과 t + 한 바퀴 의 모습을 t/한 바퀴 비율로 섞음
 // - 같은 이름의 움직이는 WebP 도 저장 (blackhole.gif → blackhole.webp). GIF 는 256색이라 원반의 부드러운 빛이
 //   층져 보이는데, WebP 는 색 제한이 없어 매끈함. 기본으로 2배(1680×600)로 그려 WebP 는 그대로, GIF 는 반으로 줄임
@@ -149,7 +149,7 @@ bool RenderFrames(const Variant& vr, RgbFrames& out, std::string& err) {
     const int size = static_cast<int>(H * 1.9) / 2 * 2;
     const int cw = std::max(W, size), ch = std::max({H, size, band ? H + 2 * bandH : 0});
     const float scale = ContribToScale(vr.contrib) * 0.72f;
-    const Palette palette = MakePalette(ParseLangs(vr.lang));
+    const Palette palette = MakePalette(TopLanguage(ParseLangs(vr.lang)));   // 배경화면처럼 가장 많이 쓴 언어 한 가지
 
     EglOffscreen egl;   // 판마다 그림판 크기가 달라서 따로
     if (!egl.Init(cw, ch, err)) return false;

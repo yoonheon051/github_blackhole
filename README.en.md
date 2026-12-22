@@ -4,7 +4,7 @@
 
 **A black hole that grows with your GitHub activity**
 
-The languages you've been using color its accretion disk, and it grows with your contributions over the last 7 days.<br>
+The language you've been using most colors its accretion disk, and it grows with your contributions over the last 7 days.<br>
 Decorate your GitHub profile and your PC wallpaper, all from one repo.
 
 [한국어](README.md) · [Make your own](#make-your-own-3-steps) · [Details](#how-it-works)
@@ -17,7 +17,7 @@ Decorate your GitHub profile and your PC wallpaper, all from one repo.
 
 ## Features
 
-- **Languages blend**: Languages of the repos you contributed to in the last 7 days (commits, PRs, reviews, issues) are mixed by share. Instead of averaging into a muddy color, each language owns a slice of the disk and they swirl together, blending at the edges. On the PC wallpaper, where every repo orbits as an S-star in its own language color, the disk uses only your top language.
+- **Your top language colors the disk**: The disk takes the color of the language you used most in the repos you contributed to in the last 7 days (commits, PRs, reviews, issues). On the PC wallpaper every repo also orbits as an S-star in its own language color, so your other languages show up too.
 - **It shrinks when you rest**: Size is based on the **last 7 days** of contributions, not lifetime totals. Busy week, big hole. Quiet week, it shrinks back.
 - **It reacts to your GitHub activity** (PC wallpaper): push commits and gas spirals in and fades out at the horizon; merge a PR or publish a release and a hot spot flares as it orbits the inner disk. Rest for days and the disk cools to a dim red; keep a streak going and it spins faster, and the hole itself starts spinning (its shadow flattens on one side, like a Kerr black hole). Today's contributions drift in as small specks of light, and background stars bend around the hole.
 - **Seamless loop**: The spinning disk loops without a visible seam.
@@ -25,16 +25,16 @@ Decorate your GitHub profile and your PC wallpaper, all from one repo.
 - **Light on your PC**: The Windows wallpaper is C++ / Direct3D 11 and draws on the integrated GPU. **One exe (about 800 KB), no Python, about 2–3% of one CPU core.**
 - **Just fork it**: GitHub Actions draws and refreshes it. No server, no token required.
 
-### By language mix
+### By top language (PC wallpaper)
 
 <table>
   <tr>
-    <td align="center"><img src="docs/gallery/python_kotlin.gif" width="400"><br>Python 60% · Kotlin 40%</td>
-    <td align="center"><img src="docs/gallery/ts_rust_shell.gif" width="400"><br>TypeScript 50% · Rust 25% · Shell 25%</td>
+    <td align="center"><img src="docs/gallery/python.webp" width="400"><br>Python</td>
+    <td align="center"><img src="docs/gallery/cpp.webp" width="400"><br>C++</td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/gallery/go_dart.gif" width="400"><br>Go 50% · Dart 50%</td>
-    <td align="center"><img src="docs/gallery/java.gif" width="400"><br>Java</td>
+    <td align="center"><img src="docs/gallery/go.webp" width="400"><br>Go</td>
+    <td align="center"><img src="docs/gallery/java.webp" width="400"><br>Java</td>
   </tr>
 </table>
 
@@ -71,7 +71,7 @@ That's it.
 
 ## How it works
 
-**Color.** Same window as the size: your contributions from the last 7 days (commits, PRs, reviews, issues) are counted per repo via GraphQL `contributionsCollection`, one point each, and added to that repo's primary language. Repos only your teammates pushed to don't count, and commits follow the contribution graph rules (your commits on the default branch). If the last 7 days have no contributions in repos with a language, the window widens to 30 days. Up to 3 top languages with at least a 12% share are kept, and their [GitHub linguist colors](https://github.com/github-linguist/linguist) are mixed on the disk. Unknown languages fall back to orange.
+**Color.** Same window as the size: your contributions from the last 7 days (commits, PRs, reviews, issues) are counted per repo via GraphQL `contributionsCollection`, one point each, and added to that repo's primary language. Repos only your teammates pushed to don't count, and commits follow the contribution graph rules (your commits on the default branch). If the last 7 days have no contributions in repos with a language, the window widens to 30 days. The top language's [GitHub linguist color](https://github.com/github-linguist/linguist) paints the whole disk, as long as it has at least a 12% share. Unknown languages fall back to orange.
 
 **Size.** Contributions from the last 7 days are fetched via the GraphQL contribution calendar (same count as your contribution graph). 0 → smallest (0.55), 70+ (about 10/day) → largest (1.0), on a log curve so the first few contributions matter most.
 
@@ -104,7 +104,7 @@ The picture is a physically computed skeleton with an artistic skin on top. The 
 | --- | --- | --- |
 | Doppler beaming | The approaching (left) side is 12% brighter (`DOPPLER`); color doesn't change | The inner disk moves at close to half the speed of light. The approaching side is several to tens of times brighter and bluer, the receding side dim and red. *Interstellar* left this out for looks too. Only the event hotspots flicker somewhat closer to this |
 | Gravitational redshift | None on the disk. Only infalling gas blobs redden and dim inside the ISCO, as an imitation | The inner disk is redder and dimmer |
-| Disk color | GitHub language colors, each language owning a share of the disk | Blackbody color set by temperature. Mostly X-ray (stellar-mass) or ultraviolet (supermassive); to the eye a bluish white |
+| Disk color | GitHub color of your top language | Blackbody color set by temperature. Mostly X-ray (stellar-mass) or ultraviolet (supermassive); to the eye a bluish white |
 | Brightness profile | Falls off as `(r_in/r)^0.4`, so it stays fairly bright out to the edge | Thin-disk theory (Novikov–Thorne) falls roughly as r^-3 and goes to zero at the inner edge: closer to a narrow bright ring |
 | Inner edge | 2.3 rs without spin (`R_IN`); with spin, 2.3 × (ISCO/6)^0.6, deliberately softened | Without spin there's no disk inside the ISCO at 3 rs. This picture draws the disk 0.7 rs further in |
 | Disk streaks | A precomputed noise texture (`physics/disk_noise_data.h`) rotated at Keplerian speed, two layers crossfading every 9 s so it never winds up forever | Gas clumping and tearing apart through magnetic turbulence; simulating it takes a supercomputer |

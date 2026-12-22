@@ -29,6 +29,9 @@ bool IsKnownLanguage(const std::string& lang);   // 색 표에 있는 언어인�
 Palette WeightsPalette(const LangWeights& w);
 inline Palette MakePalette(const LangShares& shares) { return WeightsPalette(MakeLangWeights(shares)); }
 
+// 가장 비중이 큰 언어 하나만 (원반 색. 배경화면과 프로필 GIF 가 같이 씀)
+LangShares TopLanguage(const LangShares& shares);
+
 // 'Kotlin' / 'Python,Kotlin' / 'Python:3,Kotlin:1'
 LangShares ParseLangs(const std::string& text);
 std::string DescribeLangs(const LangShares& shares);

@@ -97,6 +97,12 @@ Palette WeightsPalette(const LangWeights& w) {
     return p;
 }
 
+LangShares TopLanguage(const LangShares& shares) {
+    const auto top = std::max_element(shares.begin(), shares.end(),
+                                      [](const auto& a, const auto& b) { return a.second < b.second; });
+    return top == shares.end() ? LangShares{} : LangShares{{top->first, 1.0f}};
+}
+
 LangShares ParseLangs(const std::string& text) {
     LangShares out;
     std::stringstream ss(text);
