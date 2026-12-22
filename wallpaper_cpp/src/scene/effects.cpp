@@ -172,39 +172,64 @@ void HoleEffects::SStarAt(const SStar& s, double t, double& x, double& y, double
 
 void HoleEffects::DrawSStars(double now, float bright) {
     // 블랙홀 뒤를 지날 때는 중력렌즈: 바깥쪽 밝은 상 + 반대편 안쪽 흐린 상 (점 렌즈 식). 그림자 안은 가려짐
+    struct Image {
+        float x = 0, y = 0, mag = 0;   // 그림 좌표, 밝기 배율 (0 = 안 보임)
+    };
     const double h = HORIZON;
-    for (const auto& st : sstars_) {
-        SStar s = st;
-        s.amp *= bright;   // 오래 쉬면 원반처럼 별도 어두워짐
-        for (int k = 0; k <= 10; ++k) {   // k = 0 이 지금, 나머지는 지나온 길 (꼬리)
-            double x, y, z;
-            SStarAt(s, now - k * s.period * 0.004, x, y, z);
-            const float fade = k == 0 ? 1.0f : 0.22f * (1 - k / 11.0f);
-            const float sig = static_cast<float>(s.sig * scale_) * (k == 0 ? 1.0f : 0.7f);
-            const double r = std::max(std::hypot(x, y), 1e-4);
-            if (z >= 0) {
-                float qx, qy;
-                ToPicture(x, y, qx, qy);
-                Splat(qx, qy, sig, s.amp * fade, s.color);
-                if (k == 0) Splat(qx, qy, sig * 3.5f, 0.10f * s.amp, s.color);
-                continue;
+    const auto images = [&](const SStar& s, double t, Image (&im)[2]) {
+        double x, y, z;
+        SStarAt(s, t, x, y, z);
+        im[0] = im[1] = Image{};
+        if (z >= 0) {
+            ToPicture(x, y, im[0].x, im[0].y);
+            im[0].mag = 1;
+            return;
+        }
+        const double r = std::max(std::hypot(x, y), 1e-4);
+        const double thE = h * 1.05 * std::sqrt(std::min(1.0, -z / 0.25));   // 뒤로 멀수록 렌즈가 셈
+        const double root = std::sqrt(r * r + 4 * thE * thE);
+        const double u = r / std::max(thE, 1e-4), mu = (u * u + 2) / (u * std::sqrt(u * u + 4));
+        const double bp = 0.5 * (r + root), bm = 0.5 * (root - r);
+        if (bp > h * 1.02) {
+            ToPicture(x / r * bp, y / r * bp, im[0].x, im[0].y);
+            im[0].mag = static_cast<float>(std::min(0.5 * (mu + 1), 4.0));
+        }
+        if (bm > h * 1.02 && mu > 1.04) {
+            ToPicture(-x / r * bm, -y / r * bm, im[1].x, im[1].y);
+            im[1].mag = static_cast<float>(std::min(0.5 * (mu - 1), 3.0));
+        }
+    };
+    constexpr int kSeg = 24;               // 꼬리를 나눠 위치를 계산하는 칸 수
+    constexpr double kTailSpan = 0.04;     // 꼬리 길이 (주기 대비 지나온 시간)
+    constexpr float kTailAmp = 0.34f;      // 꼬리 시작 밝기 (별 대비)
+    for (const auto& s : sstars_) {
+        const float amp = s.amp * bright;   // 오래 쉬면 원반처럼 별도 어두워짐
+        const float sig = static_cast<float>(s.sig * scale_);
+        Image prev[2], cur[2];
+        images(s, now, prev);
+        for (int m = 0; m < 2; ++m) {
+            if (prev[m].mag <= 0) continue;
+            Splat(prev[m].x, prev[m].y, m ? sig * 0.8f : sig, amp * prev[m].mag, s.color);
+            if (m == 0) Splat(prev[m].x, prev[m].y, sig * 3.5f, 0.10f * amp * prev[m].mag, s.color);
+        }
+        // 꼬리: 지나온 길을 빛 점으로 빈틈없이 채운 선. 점 간격을 시간이 아니라 화면 거리로 맞춰서,
+        // 블랙홀 가까이서 빨라져도 점점이 끊기지 않음. 점 밝기는 간격에 비례 → 빠르든 느리든 선 밝기가 같음
+        for (int k = 1; k <= kSeg; ++k) {
+            images(s, now - kTailSpan * s.period * k / kSeg, cur);
+            for (int m = 0; m < 2; ++m) {
+                if (prev[m].mag <= 0 || cur[m].mag <= 0) continue;
+                const float dx = cur[m].x - prev[m].x, dy = cur[m].y - prev[m].y, len = std::hypot(dx, dy);
+                const float ts = sig * (0.75f - 0.35f * k / kSeg);   // 끝으로 갈수록 가늘게
+                const int n = std::clamp(static_cast<int>(std::ceil(len / (1.1f * ts))), 1, 24);
+                const float line = kTailAmp * amp * len / (n * 2.5066f * ts);   // √(2π)·σ
+                for (int q = 0; q < n; ++q) {
+                    const float f = (q + 0.5f) / n, age = (k - 1 + f) / kSeg;
+                    const float mag = prev[m].mag + (cur[m].mag - prev[m].mag) * f;
+                    Splat(prev[m].x + dx * f, prev[m].y + dy * f, ts, line * mag * (1 - age), s.color);
+                }
             }
-            const double thE = h * 1.05 * std::sqrt(std::min(1.0, -z / 0.25));   // 뒤로 멀수록 렌즈가 셈
-            const double root = std::sqrt(r * r + 4 * thE * thE);
-            const double u = r / std::max(thE, 1e-4), mu = (u * u + 2) / (u * std::sqrt(u * u + 4));
-            const double bp = 0.5 * (r + root), bm = 0.5 * (root - r);
-            const double mp = std::min(0.5 * (mu + 1), 4.0), mm = std::min(0.5 * (mu - 1), 3.0);
-            if (bp > h * 1.02) {
-                float qx, qy;
-                ToPicture(x / r * bp, y / r * bp, qx, qy);
-                Splat(qx, qy, sig, static_cast<float>(s.amp * fade * mp), s.color);
-                if (k == 0) Splat(qx, qy, sig * 3.5f, static_cast<float>(0.10f * s.amp * mp), s.color);
-            }
-            if (bm > h * 1.02 && mm > 0.02) {
-                float qx, qy;
-                ToPicture(-x / r * bm, -y / r * bm, qx, qy);
-                Splat(qx, qy, sig * 0.8f, static_cast<float>(s.amp * fade * mm), s.color);
-            }
+            prev[0] = cur[0];
+            prev[1] = cur[1];
         }
     }
 }
