@@ -22,7 +22,7 @@
 - **깃허브 활동에 반응한다** (PC 배경화면): 커밋을 푸시하면 빛이 감겨 들어 사라지고, PR 머지·릴리스면 원반 안쪽에 핫스팟 플레어가 돈다. 오래 쉬면 원반이 식어서 붉어지고, 연속으로 작업한 날이 길수록 빨리 돈다.
 - **끊김 없이 도는 GIF**: 강착원반이 도는 모습이 이음매 없이 반복된다.
 - **프로필과 PC가 같은 블랙홀**: 프로필 GIF와 PC 움직이는 배경화면(Windows 아이콘 뒤, 리눅스 GNOME)이 같은 기준으로 그려진다.
-- **PC를 무겁게 하지 않는다**: Windows 배경화면은 C++/Direct3D 11로 내장 GPU에서 그린다. **Python 없이 exe 하나(약 800KB), CPU는 한 코어의 2~3%**.
+- **PC를 무겁게 하지 않는다**: Windows 배경화면은 C++/Direct3D 11로 내장 GPU에서 그린다. **Python 없이 exe 하나(약 900KB), CPU는 한 코어의 3~4%**.
 - **설치 없이 Fork만으로**: GitHub Actions가 알아서 그리고 갱신한다. 서버도, 토큰도 필요 없다.
 
 ### 가장 많이 쓴 언어에 따라 (PC 배경화면)
@@ -87,11 +87,10 @@
 
 - 크기와 같은 기준으로, **최근 7일 동안 내가 남긴 contribution**(커밋·PR·리뷰·이슈)을 저장소별로 센다 (GraphQL `contributionsCollection`). 팀원만 푸시한 저장소는 들어가지 않는다.
 - 저장소마다 센 수를 그 저장소의 주 언어 점수로 더한다. 커밋 하나, PR 하나, 리뷰 하나, 이슈 하나가 모두 1점이다. 커밋은 잔디와 같은 규칙이라 기본 브랜치에 들어간 내 커밋만 센다.
-- 7일 동안 언어를 알 수 있는 contribution이 없으면 30일로 넓혀서 본다.
-- 점수가 가장 큰 언어의 깃허브 공식 색 하나로 원반을 칠한다. 색 목록에 없는 언어는 빼지만, 비중은 그런 언어까지 합한 전체에 대해 재고 12%가 안 되면 쓰지 않는다. 그래서 모르는 언어가 대부분이면 작은 언어 하나가 색을 차지하지 않고 기본색(주황)이 된다.
+- 점수가 가장 큰 언어의 깃허브 공식 색 하나로 원반을 칠한다. 색 목록에 없는 언어는 빼지만, 비중은 그런 언어까지 합한 전체에 대해 재고 12%가 안 되면 쓰지 않는다. 그래서 모르는 언어가 대부분이면 작은 언어 하나가 색을 차지하지 않고 기본색이 된다.
 - 블랙홀 주변 배경 빛도 같은 색으로 물든다. Windows 배경화면에서는 다른 언어가 저장소마다 블랙홀 둘레를 도는 S별 색으로 보인다(2.4).
 - 15분마다 다시 확인하고, 가장 많이 쓴 언어가 바뀌면 몇 초에 걸쳐 서서히 넘어간다.
-- 언어를 알 수 없으면 기본색(주황)을 쓴다.
+- 7일 동안 언어를 알 수 있는 contribution이 없으면 기본색(연분홍 `#FFBBEE`)을 쓴다. 언어 색과 헷갈리지 않게, 색 목록의 언어 26개와 가장 먼 색으로 골랐다. 단, 7일 넘게 아예 쉬면 배경화면의 원반은 다 식은 상태라(2.4) 어두운 붉은색으로 보인다.
 
 ### 2.2 크기: 최근 7일 contribution
 
@@ -185,7 +184,7 @@
 
 <table>
   <tr>
-    <td align="center"><img src="docs/colors/default.png" width="240"><br><b>기본</b><br><code>주황</code></td>
+    <td align="center"><img src="docs/colors/default.png" width="240"><br><b>기본</b><br><code>#FFBBEE</code></td>
     <td align="center"><img src="docs/colors/python.png" width="240"><br><b>Python</b><br><code>#3572A5</code></td>
     <td align="center"><img src="docs/colors/kotlin.png" width="240"><br><b>Kotlin</b><br><code>#A97BFF</code></td>
   </tr>
@@ -427,7 +426,6 @@ systemctl --user daemon-reload && systemctl --user enable --now github-blackhole
 | `CONTRIB_DAYS` | 7 | contribution을 세는 기간 (일). 크기와 색이 같이 쓴다 |
 | `CONTRIB_FULL` | 70 | 최대 크기가 되는 contribution 수 |
 | `MIN_SCALE`, `MAX_SCALE` | 0.55, 1.0 | 크기 범위 |
-| `LANG_FALLBACK_DAYS` | 30 | 최근 7일에 언어를 알 수 있는 contribution이 없을 때 대신 보는 기간 (일) |
 | `GITHUB_POLL_S` | 900 | 확인 주기 (초) |
 | `MIX_TOP` | 3 | 은하수 띠 색에 쓸 최대 언어 수 |
 | `MIX_MIN_SHARE` | 0.12 | 이보다 비중이 작은 언어는 색에 쓰지 않음 |
@@ -440,7 +438,7 @@ systemctl --user daemon-reload && systemctl --user enable --now github-blackhole
 
 - 빛이 휘어 가는 길(슈바르츠실트 블랙홀의 빛 궤도)은 처음 한 번만 계산해서 표로 둔다. 매 프레임에는 원반 무늬 표를 원반 회전대로 돌려 읽기만 한다.
 - 움직이는 픽셀(원반)만 매 프레임 계산하고, 번지는 빛·그림자처럼 고정된 부분은 색이나 크기가 바뀔 때만 다시 계산한다.
-- Windows 배경화면은 GPU(내장 GPU 우선)로 그린다. 1920×1080 모니터 2대에서 CPU는 한 코어의 약 2.5%, GPU 약 6%, 메모리 약 76MB를 쓴다. (예전 Python 판은 모니터 1대에 한 코어의 약 60%를 썼다. 자세한 측정은 [wallpaper_cpp/README.md](wallpaper_cpp/README.md))
+- Windows 배경화면은 GPU(내장 GPU 우선)로 그린다. 1920×1080 모니터 2대에서 CPU는 한 코어의 약 3.7%, GPU 약 6%, 메모리 약 92MB를 쓴다. (예전 Python 판은 모니터 1대에 한 코어의 약 60%를 썼다. 자세한 측정은 [wallpaper_cpp/README.md](wallpaper_cpp/README.md))
 - 사건 효과는 CPU가 빛 점 목록만 만들고 GPU가 칠한다. 효과가 더하는 부하는 한 코어의 1% 미만이다.
 - 크기가 바뀔 때는 새 크기의 그림을 낮은 우선순위 스레드에서 구운 뒤 바꿔 끼운다.
 - **켜는 시간**: 빛 길 표·블랙홀 그림은 켤 때 한 번 구워서(864px 기준 약 0.5초) GPU로 올린다. 마지막으로 확인한 깃허브 값(언어·크기·스트릭 등)은 `%LOCALAPPDATA%\github_blackhole\state.json`에 저장해서, 켜자마자 그 크기·색·자전으로 시작한다. 폴더를 지워도 괜찮다.

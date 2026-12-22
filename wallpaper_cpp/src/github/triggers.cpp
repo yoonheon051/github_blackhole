@@ -16,7 +16,6 @@ namespace {
 
 using phys::CONTRIB_DAYS;
 using phys::GITHUB_POLL_S;
-using phys::LANG_FALLBACK_DAYS;
 // 사건 감시 (C++ 판에만 있음)
 constexpr double WATCH_POLL_S = 60;
 constexpr int WATCH_REPOS = 10;
@@ -169,22 +168,16 @@ void GithubTriggers::MainCheck() {
     std::optional<std::vector<RepoActivity>> repos;
     if (!fixed_.langs) {
         // 최근 7일 동안 내가 한 contribution(커밋·이슈·PR·리뷰)의 저장소 주 언어별 비중 (크기와 같은 기간·기준)
-        // 그 기간에 언어를 알 수 있는 contribution 이 없으면 30일로 보고, 그래도 없으면 원래 색을 그대로 둠
-        for (const int days : {CONTRIB_DAYS, LANG_FALLBACK_DAYS}) {
-            err.clear();
-            const auto d = client_.Graphql(kContribLanguagesQuery,
-                                           {{"from", IsoUtc(now - days * 86400.0)}, {"to", IsoUtc(now)}}, err);
-            const json::Value* c = d ? Path(&*d, {"data", "viewer", "contributionsCollection"}) : nullptr;
-            if (!c || c->type != json::Value::Type::Object) {
-                errs.push_back("언어 확인 실패: " + (err.empty() ? std::string("응답 모양이 다름") : err));
-                break;
-            }
-            if (days == CONTRIB_DAYS) repos = ContributionRepoScores(*c);   // S별은 크기와 같은 7일만
-            LangShares shares = PickShares(ContributionLanguageScores(*c));
-            if (!shares.empty()) {
-                langs = std::move(shares);
-                break;
-            }
+        // 그 기간에 언어를 알 수 있는 contribution 이 없으면 빈 값 (기본색). 확인에 실패하면 지금 색을 그대로 둠
+        err.clear();
+        const auto d = client_.Graphql(kContribLanguagesQuery,
+                                       {{"from", IsoUtc(now - CONTRIB_DAYS * 86400.0)}, {"to", IsoUtc(now)}}, err);
+        const json::Value* c = d ? Path(&*d, {"data", "viewer", "contributionsCollection"}) : nullptr;
+        if (c && c->type == json::Value::Type::Object) {
+            langs = PickShares(ContributionLanguageScores(*c));
+            repos = ContributionRepoScores(*c);
+        } else {
+            errs.push_back("언어 확인 실패: " + (err.empty() ? std::string("응답 모양이 다름") : err));
         }
     }
 

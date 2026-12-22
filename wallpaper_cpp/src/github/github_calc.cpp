@@ -34,7 +34,7 @@ LangShares PickShares(const std::vector<std::pair<std::string, double>>& score) 
     for (const auto& kv : known) {
         if (kv.second / tot >= MIX_MIN_SHARE) keep.push_back(kv);
     }
-    if (keep.empty()) keep.push_back(all.front());   // 모르는 언어면 기본색(주황)으로 그려짐
+    if (keep.empty()) keep.push_back(all.front());   // 모르는 언어면 기본색으로 그려짐
     double s = 0;
     for (const auto& kv : keep) s += kv.second;
     LangShares out;

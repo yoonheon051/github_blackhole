@@ -25,7 +25,6 @@ namespace bh::lnx {
 namespace {
 
 using phys::CONTRIB_DAYS;
-using phys::LANG_FALLBACK_DAYS;
 
 // 어떤 값을 이번에 새로 받았는지 (못 받은 값은 지난번 값으로 채움)
 struct Got {
@@ -128,17 +127,12 @@ std::optional<int> QueryContrib(const std::string& login, double now) {
     return static_cast<int>(t->num);
 }
 
-// 최근 CONTRIB_DAYS 일 동안 한 contribution 의 저장소 주 언어별 비중. 언어를 알 수 있는 게 없으면 30일로 봄 (그래도 없으면 빈 값)
+// 최근 CONTRIB_DAYS 일 동안 한 contribution 의 저장소 주 언어별 비중. 언어를 알 수 있는 게 없으면 빈 값 (기본색)
 std::optional<LangShares> QueryLangs(const std::string& login, double now) {
-    LangShares shares;
-    for (const int days : {CONTRIB_DAYS, LANG_FALLBACK_DAYS}) {
-        const auto d = QueryCollection(kContribLanguagesFields, login, now - days * 86400.0, now);
-        const json::Value* c = Collection(d, login);
-        if (!c || c->type != json::Value::Type::Object) return std::nullopt;
-        shares = PickShares(ContributionLanguageScores(*c));
-        if (!shares.empty()) break;
-    }
-    return shares;
+    const auto d = QueryCollection(kContribLanguagesFields, login, now - CONTRIB_DAYS * 86400.0, now);
+    const json::Value* c = Collection(d, login);
+    if (!c || c->type != json::Value::Type::Object) return std::nullopt;
+    return PickShares(ContributionLanguageScores(*c));
 }
 
 // 최근 1년 날짜별 contribution (오래된 날부터)

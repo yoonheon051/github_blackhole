@@ -16,7 +16,8 @@ struct PaletteEntry {
 };
 using Palette = std::vector<PaletteEntry>;
 
-constexpr Rgb kDefaultTint{1.0f, 0.55f, 0.2f};   // 언어를 모를 때: 주황
+// 언어를 모를 때: 연분홍 #FFBBEE. 색 표의 언어 26개와 가장 먼 색으로 고름 (표에 언어를 더하면 겹치지 않는지 볼 것)
+constexpr Rgb kDefaultTint{1.0f, 187 / 255.0f, 238 / 255.0f};
 constexpr size_t kMaxPalette = 8;                 // 셰이더 상수 버퍼 크기
 constexpr size_t kLangSlots = 27;                 // 색 표의 언어 26개 + 기본색
 

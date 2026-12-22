@@ -122,7 +122,7 @@ LangShares ParseLangs(const std::string& text) {
 }
 
 std::string DescribeLangs(const LangShares& shares) {
-    if (shares.empty()) return "모름(주황)";
+    if (shares.empty()) return "모름(기본색)";
     LangShares sorted = shares;
     std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
     std::string out;

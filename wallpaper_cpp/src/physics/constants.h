@@ -31,7 +31,6 @@ constexpr int TEX_R = 256, TEX_P = 1024, TEX_LEVELS = 5;
 constexpr int CONTRIB_DAYS = 7;          // contribution 을 셀 기간 (일)
 constexpr int CONTRIB_FULL = 70;         // 이 수에 닿으면 최대 크기
 constexpr double MIN_SCALE = 0.55, MAX_SCALE = 1.0;
-constexpr int LANG_FALLBACK_DAYS = 30;   // 색: 최근 CONTRIB_DAYS 일에 언어를 모르면 이 기간으로 봄
 constexpr int MIX_TOP = 3;               // 색을 섞을 최대 언어 수
 constexpr double MIX_MIN_SHARE = 0.12;   // 이보다 비중이 작은 언어는 섞지 않음
 constexpr double GITHUB_POLL_S = 15 * 60;
