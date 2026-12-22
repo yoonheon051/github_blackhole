@@ -60,7 +60,9 @@ private:
     void WatchPoll();                    // 1분마다
     bool CheckBranches(std::string& err);   // 남은 작업 브랜치 수
     bool Baseline(RepoSeen& r, std::string& err);
-    std::vector<std::pair<std::string, int>> Changes(RepoSeen& r, std::string& err);
+    // since: 지난번에 본 pushed_at (그 뒤에 일어난 일만 봄)
+    std::vector<std::pair<std::string, int>> Changes(RepoSeen& r, const std::string& since, std::string& err);
+    bool PushedSince(const std::string& repo, const std::string& since, std::string& err);   // 내가 푸시했는지
     void Push(const std::string& kind, int n);
     void SaveState();
     std::string ErrorText() const;

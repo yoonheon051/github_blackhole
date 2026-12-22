@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <ctime>
 #include <map>
+#include <utility>
 
 #include "common/log.h"
 #include "github/contrib_languages.h"
@@ -316,7 +317,22 @@ bool GithubTriggers::Baseline(RepoSeen& r, std::string& err) {
     return true;
 }
 
-std::vector<std::pair<std::string, int>> GithubTriggers::Changes(RepoSeen& r, std::string& err) {
+bool GithubTriggers::PushedSince(const std::string& repo, const std::string& since, std::string& err) {
+    // pushed_at 은 브랜치를 지우거나 Actions 봇이 푸시해도 바뀌므로, 저장소 활동 목록에서 내가 올린 것만 가려냄
+    const auto acts = client_.Api("repos/" + repo + "/activity?per_page=100", err);
+    if (!IsArray(acts)) return false;
+    const double from = ParseIsoUtc(since).value_or(static_cast<double>(startedUnix_));
+    for (const auto& a : acts->arr) {
+        const std::string type = a.Str("activity_type");
+        if (type != "push" && type != "force_push" && type != "branch_creation") continue;
+        const auto at = ParseIsoUtc(a.Str("timestamp"));
+        if (at && *at > from && LoginOf(a, "actor") == login_) return true;
+    }
+    return false;
+}
+
+std::vector<std::pair<std::string, int>> GithubTriggers::Changes(RepoSeen& r, const std::string& since,
+                                                                 std::string& err) {
     std::vector<std::pair<std::string, int>> out;
     int mine = 0, fresh = 0;
     if (const auto commits = client_.Api("repos/" + r.name + "/commits?per_page=50", err); IsArray(commits)) {
@@ -331,8 +347,9 @@ std::vector<std::pair<std::string, int>> GithubTriggers::Changes(RepoSeen& r, st
         IsArray(pulls)) {
         for (const auto& p : pulls->arr) {
             if (!r.seen.insert(NumKey("pr", p, "number")).second) continue;
-            const json::Value* merged = p.Get("merged_at");
-            if (merged && merged->type == json::Value::Type::String) out.emplace_back("merge", 1);
+            // 브랜치를 지우면 옛 PR 도 '방금 수정됨'으로 올라오므로, 켠 뒤에 머지된 것만
+            const auto merged = ParseIsoUtc(p.Str("merged_at"));
+            if (merged && *merged > static_cast<double>(startedUnix_)) out.emplace_back("merge", 1);
         }
     }
     if (const auto rels = client_.Api("repos/" + r.name + "/releases?per_page=5", err); IsArray(rels)) {
@@ -342,11 +359,11 @@ std::vector<std::pair<std::string, int>> GithubTriggers::Changes(RepoSeen& r, st
             if (!(draft && draft->type == json::Value::Type::Bool && draft->b)) out.emplace_back("release", 1);
         }
     }
-    // 기본 브랜치가 아닌 곳에 푸시하면 새 커밋이 안 보이지만, 무언가 올라온 건 맞으니 하나로 침.
+    // 기본 브랜치가 아닌 곳에 푸시하면 새 커밋이 안 보이지만, 내가 푸시한 게 맞으면 하나로 침.
     // 새 커밋이 보이는데 전부 남의 것(공동작업자)이면 내 사건이 아님
     if (mine > 0) {
         out.insert(out.begin(), {"commit", mine});
-    } else if (fresh == 0) {
+    } else if (fresh == 0 && PushedSince(r.name, since, err)) {
         out.insert(out.begin(), {"commit", 1});
     }
     return out;
@@ -384,8 +401,8 @@ void GithubTriggers::WatchPoll() {
                 continue;
             }
             if (pushed == it->pushed) continue;
-            it->pushed = pushed;
-            for (auto& ev : Changes(*it, err)) found.push_back(std::move(ev));
+            const std::string since = std::exchange(it->pushed, pushed);
+            for (auto& ev : Changes(*it, since, err)) found.push_back(std::move(ev));
         }
     }
     if (ok && !stop_) ok = CheckBranches(err);
