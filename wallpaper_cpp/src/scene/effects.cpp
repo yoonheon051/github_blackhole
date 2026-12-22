@@ -19,7 +19,8 @@ constexpr double TRAIL_STEP = 0.0035;   // 꼬리 점 사이 간격 (경로 진�
 constexpr int SPOT_TRAIL = 24;
 constexpr double SPOT_ARC = 0.05;       // 핫스팟 꼬리 점 사이 각도
 constexpr int AMBIENT_MAX = 24;
-constexpr double AMBIENT_DUR_LO = 55.0, AMBIENT_DUR_HI = 85.0;
+constexpr double AMBIENT_DUR_LO = 55.0, AMBIENT_DUR_HI = 85.0;   // 들어와서 사라질 때까지 (초)
+constexpr double AMBIENT_GAP = 1.5;     // 여럿이 들어올 때 사이 시간 (한꺼번에 몰리지 않게)
 constexpr int AMBIENT_TRAIL = 8;
 constexpr int PATH_N = 400;             // 빨려 드는 빛 경로 칸 수
 
@@ -106,21 +107,19 @@ void HoleEffects::Flare(double now, double bright, double dur, int count) {
     }
 }
 
-void HoleEffects::SetAmbient(int n, double now) {
-    n = std::clamp(n, 0, AMBIENT_MAX);
-    while (static_cast<int>(ambient_.size()) > n) ambient_.pop_back();
-    while (static_cast<int>(ambient_.size()) < n) ambient_.push_back(NewAmbient(now, false));
-}
-
-HoleEffects::Ambient HoleEffects::NewAmbient(double now, bool fresh) {
-    // 새로 생기는 것은 경로 아무 데서나 시작해서 한꺼번에 몰리지 않음 (fresh 면 바깥 끝에서)
-    Ambient a;
-    a.dur = rng_.Uniform(AMBIENT_DUR_LO, AMBIENT_DUR_HI);
-    a.start = now - (fresh ? 0.0 : rng_.Uniform(0, a.dur));
-    a.r0 = rng_.Uniform(0.75, 0.98);
-    a.phi = rng_.Uniform(0, 2 * kPi);
-    a.bright = rng_.Uniform(0.7, 1.2);
-    return a;
+void HoleEffects::SetToday(int n) {
+    // 줄면 (날이 바뀌면) 이미 돌던 빛만 마저 돌고 사라짐
+    const int add = std::clamp(n - today_, 0, AMBIENT_MAX - static_cast<int>(ambient_.size()));
+    today_ = n;
+    for (int i = 0; i < add; ++i) {
+        Ambient a;
+        a.age = -rng_.Uniform(0, AMBIENT_GAP * add);
+        a.dur = rng_.Uniform(AMBIENT_DUR_LO, AMBIENT_DUR_HI);
+        a.r0 = rng_.Uniform(0.75, 0.98);
+        a.phi = rng_.Uniform(0, 2 * kPi);
+        a.bright = rng_.Uniform(0.7, 1.2);
+        ambient_.push_back(a);
+    }
 }
 
 std::vector<HoleEffects::SStarSpec> SStarsFromRepos(const std::vector<RepoActivity>& repos) {
@@ -387,7 +386,7 @@ void HoleEffects::Build(double now, float scale, const Rgb& tint, std::vector<Fx
     glow = {0, 0, 0};
     out_ = &out;
     scale_ = scale;
-    DrawAmbient(now, tint);   // 오늘의 빛은 회전 각도를 쌓아 가므로 효과가 없어도 시각을 기록
+    DrawAmbient(now, tint);   // 오늘의 빛은 시간을 쌓아 가므로 효과가 없어도 시각을 기록
     if (!Active()) return;
     DrawSStars(now, std::clamp(std::max({tint[0], tint[1], tint[2]}), 0.35f, 1.0f));
     DrawBelt(now, std::clamp(std::max({tint[0], tint[1], tint[2]}), 0.35f, 1.0f));
@@ -402,17 +401,16 @@ void HoleEffects::Build(double now, float scale, const Rgb& tint, std::vector<Fx
 }
 
 void HoleEffects::DrawAmbient(double now, const Rgb& tint) {
-    // 오늘의 빛: 원반 무늬처럼 케플러 회전(안쪽이 빠름)하며 천천히 안쪽으로 감겨 듦
+    // 오늘의 빛: 원반 무늬처럼 케플러 회전(안쪽이 빠름)하며 천천히 안쪽으로 감겨 들다 안쪽 끝에서 사라짐.
+    // 시간은 그리는 동안만 흐름 → 창에 가려져 있던 동안 들어온 빛은 다시 보일 때부터 돎
     const double dt = ambLastSet_ ? std::min(now - ambLast_, 0.5) : 0.0;
     ambLast_ = now;
     ambLastSet_ = true;
     const float sig = static_cast<float>(0.009 * scale_);
     for (auto& a : ambient_) {
-        double u = (now - a.start) / a.dur;
-        if (u >= 1) {   // 안쪽 끝에 닿음 → 바깥에서 새로
-            a = NewAmbient(now, true);
-            u = 0.0;
-        }
+        a.age += dt;
+        const double u = a.age / a.dur;
+        if (u < 0 || u >= 1) continue;   // 아직 들어오기 전이거나 다 감겨 듦
         const double rad = ISCO + (a.r0 - ISCO) * std::pow(1 - u, 1.2);
         const double w = SPIN_SPEED * std::pow(DiskIn() / rad, 1.5);   // 각속도 (라디안/초)
         a.phi += w * dt;
@@ -427,6 +425,7 @@ void HoleEffects::DrawAmbient(double now, const Rgb& tint) {
             Point(static_cast<float>(rad), static_cast<float>(phi), static_cast<float>(amp), sig, col, 0.6f, 0, px, py);
         }
     }
+    std::erase_if(ambient_, [](const Ambient& a) { return a.age >= a.dur; });
 }
 
 void HoleEffects::DrawParticles(double now, const Rgb& tint) {

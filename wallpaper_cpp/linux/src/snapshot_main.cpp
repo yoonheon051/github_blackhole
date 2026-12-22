@@ -77,7 +77,7 @@ int main(int argc, char** argv) {
     if (!fxSpec.empty() || s.today > 0) {
         // 0초에 사건 → t 초까지 30fps 로 진행한 효과 (main.cpp RunSnapshot 과 같음)
         HoleEffects fx;
-        fx.SetAmbient(std::max(s.today, 0), 0.0);
+        fx.SetToday(std::max(s.today, 0));
         size_t pos = 0;
         while (pos < fxSpec.size()) {
             size_t end = fxSpec.find(',', pos);

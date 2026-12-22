@@ -2,7 +2,7 @@
 // 깃허브 사건에 반응하는 일회성 효과
 //   - 빨려 드는 빛 (커밋·새 저장소): 원반을 따라 감겨 들다가 ISCO 를 넘으면 곤두박질, 붉어지며 사라짐
 //   - 핫스팟 플레어 (PR 머지·릴리스): 원반 안쪽 가장자리에서 밝은 점이 몇 바퀴 돎 (도플러로 깜빡임)
-//   - 오늘의 빛 (오늘 contribution): 그 수만큼 작은 빛 조각이 1분 남짓 걸려 천천히 감겨 듦
+//   - 오늘의 빛 (오늘 contribution): 늘어난 수만큼 작은 빛 조각이 들어와 1분 남짓 두세 바퀴 돌며 감겨 들다 사라짐
 //
 // CPU 는 '빛 점(가우스) 목록'만 만들고 (많아야 몇천 개, 0.1ms 안팎), 실제로 칠하는 건 GPU 가 함
 // (점마다 작은 사각형 하나를 더하기 블렌딩). 효과가 없으면 아무것도 하지 않음.
@@ -44,8 +44,8 @@ public:
 
     // 사건 → 효과 (kind: commit / repo / merge / release)
     void Trigger(const std::string& kind, int n, double now);
-    // 오늘의 빛 개수를 n 개로 맞춤
-    void SetAmbient(int n, double now);
+    // 오늘 contribution 수. 지난번보다 늘어난 만큼 오늘의 빛이 새로 들어옴 (처음에는 0 에서 늘어난 것으로 봄)
+    void SetToday(int n);
     void Clear();
     bool Active() const {
         return !particles_.empty() || !spots_.empty() || !ambient_.empty() || !sstars_.empty() || !rocks_.empty();
@@ -75,12 +75,11 @@ private:
         double start, dur, r, phi0, period, bright;
     };
     struct Ambient {
-        double start, dur, r0, phi, bright;
+        double age, dur, r0, phi, bright;   // age: 화면에 그려진 시간 (음수면 아직 들어오기 전)
     };
 
     void Infall(int k, double now);
     void Flare(double now, double bright, double dur, int count);
-    Ambient NewAmbient(double now, bool fresh);
 
     // 원반 위 점 하나 (+ 중력렌즈로 휜 상) 를 out 에 더함. 블랙홀 뒤에 가려졌으면 true
     bool Point(float rad, float phi, float amp, float sig, const Rgb& color, float lens, float lens2,
@@ -123,6 +122,7 @@ private:
     std::vector<Particle> particles_;
     std::vector<Spot> spots_;
     std::vector<Ambient> ambient_;
+    int today_ = 0;   // 지난번에 받은 오늘 contribution 수
     double ambLast_ = -1;
     bool ambLastSet_ = false;
 

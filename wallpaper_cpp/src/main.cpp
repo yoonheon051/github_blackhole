@@ -320,7 +320,7 @@ int RunSnapshot(const Options& opt, const Scene& scene, GithubState state) {
     const bool holeFx = !opt.snapFx.empty() || opt.today > 0 || fx.Active();
     if (holeFx) {
         // 0초에 사건 → t 초까지 30fps 로 진행한 효과
-        fx.SetAmbient(std::max(opt.today, 0), 0.0);
+        fx.SetToday(std::max(opt.today, 0));
         size_t pos = 0;
         while (pos < opt.snapFx.size()) {
             size_t end = opt.snapFx.find(',', pos);
@@ -712,7 +712,7 @@ End RunSession(Live& lv, HWND host, HANDLE timer, const Clock& clock, std::wstri
                 lv.bandFx.Trigger(e.kind, e.n, now);
             }
             lv.pending.clear();
-            lv.fx.SetAmbient(lv.state.today, now);   // 오늘 contribution 수만큼 감겨 드는 빛
+            lv.fx.SetToday(lv.state.today);   // 오늘 contribution 이 늘면 그만큼 감겨 드는 빛
         }
 
         if (!anyVisible || (tier == Tier::Static && staticDrawn)) {

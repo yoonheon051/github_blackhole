@@ -170,7 +170,7 @@ void LiveScene::Frame(double now) {
     if (cfg_.effects) {
         for (const auto& e : pending_) fx_.Trigger(e.kind, e.n, now);
         pending_.clear();
-        fx_.SetAmbient(state_.today, now);   // 오늘 contribution 수만큼 감겨 드는 빛
+        fx_.SetToday(state_.today);   // 오늘 contribution 이 늘면 그만큼 감겨 드는 빛
         Rgb fxTint = ctrl.tint();
         for (float& c : fxTint) c *= ctrl.dim();
         fx_.Build(now, renderer_.bakedScale(), fxTint, splats_, glow);
