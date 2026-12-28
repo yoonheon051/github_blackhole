@@ -269,8 +269,9 @@ void HoleEffects::SetBelt(int branches) {
 }
 
 void HoleEffects::BeltPoint(double r, double phi, double incl, double& x, double& y, double& z) const {
-    // 고리 면 (r, φ) → 하늘 좌표. 그림 y 는 아래가 + 이고, 앞쪽(z > 0)이 아래로 오게
-    const double px = r * std::cos(phi), pz = r * std::sin(phi), sy = pz * std::sin(incl);
+    // 고리 면 (r, φ) → 하늘 좌표. 원반처럼 앞쪽이 φ = −90° 라서, φ 가 늘면 원반과 같은 쪽으로 돎.
+    // 그림 y 는 아래가 + 이고, 앞쪽(z > 0)이 아래로 오게
+    const double px = r * std::cos(phi), pz = -r * std::sin(phi), sy = pz * std::sin(incl);
     x = px * std::cos(BELT_NODE) - sy * std::sin(BELT_NODE);
     y = px * std::sin(BELT_NODE) + sy * std::cos(BELT_NODE);
     z = pz * std::cos(incl);

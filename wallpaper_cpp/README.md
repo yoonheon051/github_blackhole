@@ -126,7 +126,7 @@ S별 (`HoleEffects::SetSStars`, `SStarsFromRepos`):
 소행성대 (`GithubTriggers::CheckBranches`, `HoleEffects::SetBelt`):
 
 - 수: 최근 푸시한 내 저장소 100개까지(Fork·보관 제외)에서 저장소마다 브랜치 수 − 기본 브랜치 1 − `output`·`gh-pages`. `state.json` 의 `branches` 에 저장
-- 돌의 자리는 순서로 정해져서 수가 바뀌어도 나머지 돌은 그대로. 바깥 돌이 더 느리게 돎 (케플러)
+- 돌의 자리는 순서로 정해져서 수가 바뀌어도 나머지 돌은 그대로. 원반과 같은 쪽으로 돌고, 바깥 돌이 더 느림 (케플러)
 - 줄면 나중 돌부터 0.35초 간격으로 하나씩, 4.5초 동안 원반 면으로 기울며 감겨 듦. S별과 같은 렌즈·꼬리 함수(`LensImages`, `Streak`)를 씀
 
 - CPU 는 매 프레임 '빛 점 목록'만 만듦 (점 하나 = 가우스 하나, 많아야 몇천 개). 칠하는 건 GPU: 점마다 3σ 크기의 작은 사각형을 더하기 블렌딩으로 블랙홀 위에 얹음 (`shaders/fx.hlsl`). 플레어 때 빛 고리 둘레 빛은 `hole.hlsl` 이 같이 계산
